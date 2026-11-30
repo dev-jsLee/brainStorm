@@ -15,7 +15,6 @@
   <script src="/runs.js" defer></script>
   <script src="/admin.js" defer></script>
   <script src="/claims.js" defer></script>
-  <script src="/face.js" defer></script>
   <script src="/questions.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
@@ -61,8 +60,9 @@
       <span class="menu-group" aria-hidden="true" data-i18n="html.menu.group.admin">관리</span>
       <button type="button" class="menu-item" data-menu="members" title="멤버 권한" data-i18n-attr="title:html.menu.members"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg><span class="mi-label" data-i18n="html.menu.members">멤버 권한</span></button>
       <button type="button" class="menu-item" data-menu="agents" title="에이전트 연결" data-i18n-attr="title:html.menu.agents"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg><span class="mi-label" data-i18n="html.menu.agents">에이전트 연결</span></button>
+      <button type="button" class="menu-item" data-menu="modules" title="모듈" data-i18n-attr="title:html.menu.modules"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg><span class="mi-label" data-i18n="html.menu.modules">모듈</span></button>
       <button type="button" class="menu-item" data-menu="audit" title="감사 기록" data-i18n-attr="title:html.menu.audit"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span class="mi-label" data-i18n="html.menu.audit">감사 기록</span></button>
-      <button type="button" class="menu-item menu-logout" data-menu="logout" title="로그아웃" data-i18n-attr="title:html.logout"><span class="mi-label" data-i18n="html.logout">로그아웃</span></button>
+      <button type="button" class="menu-item menu-logout" data-menu="logout" title="로그아웃" data-i18n-attr="title:html.logout"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg><span class="mi-label" data-i18n="html.logout">로그아웃</span></button>
     </nav>
 
     <aside id="sidebar" aria-label="대화 목록" data-i18n-attr="aria-label:html.side.title">
@@ -119,7 +119,8 @@
             <h2 id="t-title" tabindex="-1"></h2>
             <a id="t-pin" class="pill pin-badge" hidden></a>
             <span class="spacer"></span>
-            <button type="button" id="t-face" class="small head-link" aria-pressed="false" data-i18n="html.convo.face" hidden>대면 모드</button>
+            <!-- 모듈 화면 조각 자리(docs/MODULES.md «모듈 만드는 법») — 설치된 모듈의 머리 단추가 여기 붙는다 -->
+            <span class="mod-slot" data-slot="convo-head"></span>
             <button type="button" id="t-merge" class="small head-link" hidden title="이 하위 스레드의 글을 상위 대화에 묶음으로 옮겨 거기서 이어 간다" data-i18n="html.convo.merge" data-i18n-attr="title:html.convo.mergeTitle">⤴ 상위로 합치기</button>
             <button type="button" id="t-md" class="small head-link" aria-pressed="false" title="이 대화의 글을 마크다운 기호 그대로(원문) 보기" data-i18n="html.convo.raw" data-i18n-attr="title:html.convo.rawTitle">원문 보기</button>
             <button type="button" id="t-copy" class="small head-link" title="이 대화의 메시지 전부를 마크다운으로 복사" data-i18n="html.convo.copy" data-i18n-attr="title:html.convo.copyTitle">대화 복사</button>
@@ -154,29 +155,8 @@
         </details>
         <div id="context-last" class="context-last" hidden></div>
         <div id="messages" tabindex="-1" role="log" aria-label="메시지 목록" data-i18n-attr="aria-label:html.convo.messages" aria-live="polite"></div>
-        <div id="face" class="face" data-tab="doc" hidden>
-          <div id="face-tabs" class="face-tabs" role="tablist" aria-label="대면 보기" data-i18n-attr="aria-label:html.face.view">
-            <button type="button" role="tab" id="face-tab-doc" data-tab="doc" data-i18n="html.face.agreement">합의문</button>
-            <button type="button" role="tab" id="face-tab-left" data-tab="left" data-i18n="html.face.drafter">초안 쪽</button>
-            <button type="button" role="tab" id="face-tab-right" data-tab="right" data-i18n="html.face.reviewer">검토 쪽</button>
-          </div>
-          <section id="face-left" class="face-col face-side" aria-labelledby="face-left-h">
-            <h3 id="face-left-h" data-i18n="html.face.drafter">초안 쪽</h3>
-            <div id="face-left-list" role="log" aria-live="polite"></div>
-          </section>
-          <section id="face-center" class="face-col face-mid" aria-label="합의문" data-i18n-attr="aria-label:html.face.agreement">
-            <div id="face-orders"></div>
-            <div class="face-doc-box">
-              <div id="face-doc-h" class="face-doc-h" data-i18n="html.face.agreement">합의문</div>
-              <div id="face-doc"></div>
-            </div>
-            <div id="face-cards"></div>
-          </section>
-          <section id="face-right" class="face-col face-side" aria-labelledby="face-right-h">
-            <h3 id="face-right-h" data-i18n="html.face.reviewer">검토 쪽</h3>
-            <div id="face-right-list" role="log" aria-live="polite"></div>
-          </section>
-        </div>
+        <!-- 모듈 화면 조각 자리 — 설치된 모듈의 대화 본문(대면 세 열 등)이 메시지 목록 옆에 붙는다 -->
+        <div class="mod-slot" data-slot="convo-main"></div>
         <div id="pending" aria-live="polite"></div>
         <div id="empty-thread" class="empty-thread" hidden>
           <p><b data-i18n="html.convo.emptyTitle">아직 메시지가 없습니다.</b></p>
@@ -316,6 +296,18 @@
         <p class="muted" data-i18n="html.agents.signals">서버가 아는 신호는 «인증에 성공한 마지막 시각»과 «서버가 거절한 연결»뿐입니다. 어댑터 쪽 실패(모델 서버 꺼짐 등)는 실행 상태에서 «실행 실패»로 보입니다.</p>
       </div>
       <div id="ag-list" class="ag-list"></div>
+    </section>
+
+    <section id="modules-page" class="page-sec" aria-label="모듈" data-i18n-attr="aria-label:html.menu.modules" hidden>
+      <div class="page-head">
+        <h2 id="md-h" tabindex="-1" data-i18n="html.menu.modules">모듈</h2>
+        <span class="spacer"></span>
+        <span id="md-status" class="muted small" aria-live="polite"></span>
+        <button type="button" id="md-reload" data-i18n="html.common.reload">새로 고침</button>
+      </div>
+      <p class="note-box small" data-i18n="html.modules.note">선택 기능을 켜고 끕니다 — 서버를 다시 띄우지 않고 바로 먹습니다. 제거해도 그 모듈의 데이터는 지우지 않으며, 다시 설치하면 그대로 돌아옵니다.</p>
+      <p id="md-server" class="faint small md-server"></p>
+      <div id="md-list" class="md-list"></div>
     </section>
 
     <section id="tag-page" class="page-sec" aria-label="태그 보기" data-i18n-attr="aria-label:html.tag.label" hidden>

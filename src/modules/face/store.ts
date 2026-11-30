@@ -1,7 +1,7 @@
 // 대면 모듈(face · 마이그레이션 16 · 마스터 #579·#581) — docs/MODULES.md 2단계(마스터 #1207)에 store.ts 에서 옮겼다.
 // 켜졌을 때만 Store.face 에 붙는다(BRAINSTORM_MODULES 에 face). 꺼지면 대면 모드 스레드도 보통 채팅처럼 돈다 — 표·행은 그대로 남는다.
 import { newId } from '../../crypto.js';
-import { applyTurn, diffLines, docLines, parseFaceAnswer, replaceIssueLines, type LineOrigin } from '../../face.js';
+import { applyTurn, diffLines, docLines, parseFaceAnswer, replaceIssueLines, type LineOrigin } from './rules.js';
 import { t as tr } from '../../i18n.js';
 import type { ClaimFace, FaceIssue, FaceRev, FaceRound, FaceState, SourceKind, Thread, ThreadMode } from '../../protocol.js';
 import { ApiError, now, optInt, toMessage, type AuditActor, type Principal, type Row, type Store } from '../../store.js';

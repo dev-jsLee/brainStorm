@@ -54,8 +54,6 @@ const S = {
   claimScene: null, // 지난 장면(연출은 장면 차이로)
   claimSig: null, // 지난 장면 서명(같으면 다시 그리지 않는다)
   claimSel: null, // 고른 위임 id
-  face: null, // 대면 모드 보기(GET /api/threads/:id/face · face.js)
-  faceTab: 'doc', // 좁은 화면 탭(doc · left · right)
 };
 
 // ───── 안전한 렌더: 먼저 이스케이프, 그다음 최소 마크다운 ─────
@@ -459,6 +457,8 @@ $('logout-btn').addEventListener('click', async () => {
 });
 
 // ───── 좁은 화면: 서랍·시트는 동시에 하나만 ─────
+/** 키 낮은 창(마스터 #2139 · v0.55.0) — style.css 의 같은 미디어 쿼리와 짝 */
+const COMPACT_MQ = '(min-width: 761px) and (max-height: 860px)';
 const isNarrow = () => (typeof matchMedia === 'function' ? matchMedia('(max-width: 760px)').matches : false);
 /** 보조 패널이 대화 위를 덮는 폭(작성란 전송 버튼이 가려질 수 있음) */
 const listDrawer = () => (typeof matchMedia === 'function' ? matchMedia('(max-width: 999px)').matches : false); // 대화 목록이 서랍인 폭(디자인 #782)
@@ -494,7 +494,7 @@ for (const b of document.querySelectorAll('.menu-item')) {
     // ≤999 에서 펼친 메뉴는 서랍 안에 있다(디자인 #782 · #1740) — 고르면 서랍을 닫는다
     if (listDrawer() && document.body.classList.contains('show-sidebar')) setDrawer(false);
     if (m === 'logout') return $('logout-btn').click();
-    if (m === 'runs' || m === 'audit' || m === 'agents' || m === 'questions') {
+    if (m === 'runs' || m === 'audit' || m === 'agents' || m === 'modules' || m === 'questions') {
       location.hash = m;
       return;
     }
@@ -840,7 +840,7 @@ window.addEventListener('hashchange', () => {
 function parseHash() {
   const h = location.hash.slice(1);
   if (h === 'runs' || h.startsWith('runs?')) return { page: 'runs', q: new URLSearchParams(h.slice(5)) };
-  for (const pg of ['audit', 'agents', 'members', 'questions']) if (h === pg || h.startsWith(`${pg}?`)) return { page: pg, q: new URLSearchParams(h.slice(pg.length + 1)) };
+  for (const pg of ['audit', 'agents', 'members', 'modules', 'questions']) if (h === pg || h.startsWith(`${pg}?`)) return { page: pg, q: new URLSearchParams(h.slice(pg.length + 1)) };
   const m = /^run\/([^/?]+)(\/cancel)?$/.exec(h);
   if (m) return { page: m[2] ? 'cancel' : 'run', id: decodeURIComponent(m[1]) };
   const tg = /^tag\/([^/?]+)$/.exec(h);
@@ -861,6 +861,7 @@ function setMode(mode) {
   $('audit-page').hidden = mode !== 'audit';
   $('agents-page').hidden = mode !== 'agents';
   $('members-page').hidden = mode !== 'members';
+  $('modules-page').hidden = mode !== 'modules';
   $('questions-page').hidden = mode !== 'questions';
   $('tag-page').hidden = mode !== 'tag';
   if (mode !== 'tag') S.tagCur = null;
@@ -890,6 +891,10 @@ async function route() {
   if (r.page === 'questions') {
     setMode('questions');
     return showQuestions(r.q);
+  }
+  if (r.page === 'modules') {
+    setMode('modules');
+    return showModules();
   }
   if (r.page === 'audit' || r.page === 'agents' || r.page === 'members') {
     setMode(r.page);
@@ -931,7 +936,7 @@ async function openThread(id) {
   S.runs = [];
   S.deliveries = [];
   S.detail = null;
-  S.face = null;
+  modCall('onThreadOpen', id); // 모듈이 앞 대화의 제 상태를 비운다(대면 라운드 등)
   clearReply();
   QD.all = [];
   QD.list = [];
@@ -944,7 +949,7 @@ async function openThread(id) {
   renderList();
   try {
     await Promise.all([loadDetail(), loadContext(), fetchNew(), loadRuns()]);
-    if (S.detail && !faceActive()) renderRecipients(); // 글을 다 읽은 뒤 «직전 대화 상대»를 다시 고른다(상세가 글보다 먼저 올 수 있다)
+    if (S.detail) renderRecipients(); // 글을 다 읽은 뒤 «직전 대화 상대»를 다시 고른다(상세가 글보다 먼저 올 수 있다) — 모듈이 받는 이 칸을 쥐면 그것(대면)
     syncEmpty();
     loadQDock().catch(() => {}); // 이 대화의 열린 질문(마스터 #1874)
     applyPendingCont(); // «#B 스레드로 이어 가기»(#1937)
@@ -978,7 +983,7 @@ async function loadDetail() {
   const i = S.threads.findIndex((t) => t.id === d.thread.id);
   if (i >= 0) S.threads[i] = { ...S.threads[i], ...d.thread };
   renderHead();
-  faceSync(); // 대면 모드면 세 열(face.js)
+  modCall('onDetail', d); // 모듈이 상세를 본다(대면이면 세 열 · src/modules/face/ui/face.js)
   renderRunLines(); // 보류된 요청 줄(request_holds)은 상세에서 온다
   renderComposerTarget();
   renderRecipients();
@@ -1077,8 +1082,9 @@ function renderComposerTarget() {
 // ───── 수신 칩 ─────
 function renderRecipients() {
   const d = S.detail;
-  // 대면 모드: 받는 이는 서버가 정한다 — 칩 대신 한 줄(face.js)
-  if (faceActive()) return $('recipients').replaceChildren(...faceRecipientsNote());
+  // 모듈이 받는 이 칸을 쥐면 칩 대신 그것(대면 모드: 받는 이는 서버가 정한다 — 한 줄)
+  const own = modFirst('recipients', d);
+  if (own) return $('recipients').replaceChildren(...own);
   const agents = d.members.filter((m) => m.kind === 'agent' && m.can_read);
   const box = $('recipients');
   // 기본 수신 대상(마스터 #1535 «직전에 대화한 상대» · «수신 대상은 항상 켜 둔다»): 이 화면에서 칩을 만졌으면 그것 →
@@ -1514,7 +1520,7 @@ async function fetchNew(onPage) {
   syncEmpty();
   renderRunLines();
   if (S.detail) renderHead();
-  if (added && faceActive()) renderFace();
+  if (added) modCall('onMessages');
   if (atBottom || added) scrollBottom();
   if (placed.length) notePlaced(placed);
   if (S.auxOpen && S.tab === 'people') renderPeopleTab();
@@ -2214,11 +2220,6 @@ function syncMdToggle() {
   b.setAttribute('aria-pressed', plain ? 'true' : 'false');
   b.title = plain ? t('app.view_markdown_title') : t('app.view_raw_title');
 }
-$('t-face').addEventListener('click', () => toggleFace());
-$('face-tabs').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-tab]');
-  if (b) setFaceTab(b.dataset.tab);
-});
 $('t-md').addEventListener('click', () => {
   if (!S.cur) return;
   const plain = !isPlain(S.cur);
@@ -2226,7 +2227,7 @@ $('t-md').addEventListener('click', () => {
     plain ? localStorage.setItem(`bs.plain.${S.cur}`, '1') : localStorage.removeItem(`bs.plain.${S.cur}`);
   } catch {}
   for (const b of document.querySelectorAll('#thread .msg .body')) if (typeof b._src === 'string') fillBody(b, b._src, plain);
-  if (faceActive()) renderFace();
+  modCall('onMessages'); // 모듈이 그린 글도 원문/마크다운을 따른다
   syncMdToggle();
   announce(plain ? t('app.view_raw') : t('app.view_markdown'));
 });
@@ -3538,7 +3539,21 @@ $('composer').addEventListener('submit', async (e) => {
 // Enter·Ctrl+Enter = 보내기 · Shift+Enter = 줄바꿈(마스터 #271). 한글 조합 중의 Enter 는 글자 확정이라 보내지 않는다
 // 터치 키보드(마우스 없는 폰·태블릿)는 Enter = 줄바꿈 · 보내기는 «보내기» 단추로만(마스터 #1618) — 화면 키보드에는 Shift+Enter 가 없다.
 // 키보드의 Enter 키 모양도 맞춘다(enterkeyhint: 터치 «↵ 줄바꿈» · 그 밖 «전송»). 붙인 실물 키보드의 Ctrl+Enter 는 그대로 보낸다
-const touchKeys = () => typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
+// 폴드·S펜 폰처럼 «hover: hover»를 내는 폰도 있어(마스터 #2096) 모바일 브라우저 표지도 터치로 본다
+const mobileUA = () => navigator.userAgentData?.mobile === true || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent ?? '');
+const touchKeys = () => (typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches) || mobileUA();
+// 커서가 첫 줄 태그 줄(«#A #B ␣»만의 줄) 끝에 있나 — 태그만으로는 보낼 글이 아니니 Enter 는 줄바꿈(마스터 #2096)
+function onHeadTagLineEnd(ta) {
+  const pos = ta.selectionStart;
+  if (pos !== ta.selectionEnd) return false;
+  const v = ta.value;
+  const nl = v.indexOf('\n', pos);
+  if (v.slice(pos, nl < 0 ? v.length : nl).trim() !== '') return false;
+  const h = headTagLine(v);
+  if (h.idx < 0) return false;
+  const lineStart = h.lines.slice(0, h.idx).reduce((n, l) => n + l.length + 1, 0);
+  return pos >= lineStart && pos <= lineStart + h.lines[h.idx].length;
+}
 function syncEnterMode() {
   const b = $('body');
   const touch = touchKeys();
@@ -3553,6 +3568,7 @@ if (typeof matchMedia === 'function') matchMedia('(hover: none) and (pointer: co
 $('body').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.isComposing || e.keyCode === 229) return;
   if (touchKeys() && !e.ctrlKey && !e.metaKey) return; // 줄바꿈은 브라우저 기본 동작
+  if (!e.ctrlKey && !e.metaKey && onHeadTagLineEnd(e.target)) return; // 태그 줄 끝의 Enter 는 줄바꿈
   e.preventDefault();
   $('composer').requestSubmit();
 });
@@ -3684,13 +3700,14 @@ function connectWs() {
         loadRuns().catch(() => {}); // 전달 대기를 거뒀을 수 있다
       }
       refreshRunsPage();
+    } else if (n.t === 'modules') {
+      onModulesNotice();
     } else if (n.t === 'delegation') {
       onDelegationNotice();
     } else if (n.t === 'question') {
       onQuestionNotice(n);
-    } else if (n.t === 'face' && n.thread_id === S.cur) {
-      if (faceActive()) loadFace().catch(() => {});
     }
+    modCall('onNotice', n); // 모듈 알림(대면 'face' 등) — 모든 알림이 간다
   };
   ws.onclose = () => {
     clearInterval(pingTimer);
@@ -3706,7 +3723,8 @@ function connectWs() {
 async function retryConnect() {
   // 세션이 끊겼는지 REST 로 확인(401 이면 로그인 화면)
   try {
-    await api('GET', '/api/me');
+    const me = await api('GET', '/api/me');
+    noteServerVersion(me); // 배포로 서버가 바뀌었으면 «새로 고침 필요»(마스터 #2269)
     connectWs();
   } catch (e) {
     if (e.status === 401 || $('app-view').hidden) return;
@@ -3776,6 +3794,7 @@ if (typeof matchMedia === 'function') {
     if (S.mode === 'audit') renderAuditTable();
     if (S.mode === 'members') renderMembers();
     if (S.mode === 'agents') renderConnections();
+    if (S.mode === 'modules') renderModules();
     if (S.mode === 'convo') {
       renderRunLines();
       if (S.auxOpen && S.tab === 'runs') renderRunsTab();
@@ -3785,6 +3804,148 @@ if (typeof matchMedia === 'function') {
     const mq = matchMedia(q);
     if (mq.addEventListener) mq.addEventListener('change', onMq);
   }
+}
+
+/** 켠 선택 모듈(docs/MODULES.md)을 화면에 — 꺼진 모듈의 자리는 안 그린다(선점 메뉴·탭 = delegations) */
+function applyModules(list) {
+  S.modules = new Set(list ?? []);
+  const dlgOn = S.modules.has('delegations');
+  document.querySelector('.menu-item[data-menu="claims"]').hidden = !dlgOn;
+  $('tabbtn-claims').hidden = !dlgOn;
+  // 모듈 관리는 마스터만(서버도 403)
+  document.querySelector('.menu-item[data-menu="modules"]').hidden = !S.me?.is_master;
+}
+/** 모듈 설치/제거 알림(마스터 #2098) — /api/me 를 다시 받아 단추를 다시 그린다 · 대화는 다시 연다(대면·합치기 단추) */
+let modulesTimer = null;
+function onModulesNotice() {
+  clearTimeout(modulesTimer);
+  modulesTimer = setTimeout(async () => {
+    let me;
+    try {
+      me = await api('GET', '/api/me');
+    } catch {
+      return;
+    }
+    const before = [...(S.modules ?? [])].join(',');
+    const uiBefore = window.bsModules.mounted().join(',');
+    applyModules(me.modules);
+    if (!S.modules.has('delegations') && S.tab === 'claims') setAux(S.auxOpen, 'runs');
+    if (S.mode === 'modules') loadModules();
+    await syncModuleUi(); // 화면 조각을 붙이거나 뗀다 — 새로 고치지 않는다(관리 화면이 먼저 S.modules 를 갈았어도 조각은 여기서 맞춘다)
+    if ([...S.modules].join(',') === before && window.bsModules.mounted().join(',') === uiBefore) return;
+    if (S.mode === 'convo' && S.cur) loadDetail().catch(() => {});
+    if (S.tab === 'claims' && S.auxOpen && S.modules.has('delegations')) onDelegationNotice();
+  }, 150);
+}
+
+// ───── 모듈 화면 손잡이(v0.54.0 · 마스터 #2098 · docs/MODULES.md «모듈 만드는 법») ─────
+// 설치된 모듈의 화면 조각은 서버가 GET /modules/ 로 낸다({id, version, scripts, styles, html, i18n}). 여기서
+//   ① 사전을 더하고(I18N.add — core 키는 안 덮음) ② html 의 <template data-slot="이름"> 을 index.html 의 .mod-slot[data-slot=이름] 에 붙이고
+//   ③ css 를 <link> 로 붙이고 ④ 스크립트를 한 번 읽는다 — 스크립트는 window.bsModules.register({ id, setup(core) }) 를 부른다.
+// setup(core) 는 모듈마다 한 번 불리고 손잡이(hooks)를 돌려준다. 제거되면 unmount → 조각·css 를 떼고, 다시 설치되면 다시 붙이고 mount(스크립트는 다시 안 읽음).
+// 손잡이: mount() · unmount() · onThreadOpen(id) · onDetail(detail) · onMessages() · onNotice(n) · recipients(detail) → 노드 배열이면 받는 이 칸을 쥠.
+const MOD_UI = new Map(); // id → { id, version, def, hooks, parts: [[slot, Node[]]], links: Node[], mounted }
+window.bsModules = {
+  /** 모듈 스크립트가 부른다 — { id, setup(core) → hooks } */
+  register(def) {
+    const m = def && MOD_UI.get(def.id);
+    if (m && !m.def) m.def = def;
+  },
+  /** 지금 붙어 있는 모듈 화면 id(시험·디버그용) */
+  mounted: () => [...MOD_UI.values()].filter((m) => m.mounted).map((m) => m.id),
+};
+/** 모듈이 쓰는 core 손잡이 — 이 목록 밖의 core 전역에 기대지 않는다(모듈 스크립트는 따로 읽힌다) */
+function modCore() {
+  return { S, $, el, t, api, ask, notify, announce, pname, fillBody, isPlain, fmtHm, ensureSeq, loadOlder, loadDetail, renderRecipients };
+}
+const modHooks = () => [...MOD_UI.values()].filter((m) => m.mounted && m.hooks).map((m) => m.hooks);
+/** 붙은 모듈 모두에 알린다 — 한 모듈의 오류가 core 를 멈추지 않게 */
+function modCall(name, ...args) {
+  for (const h of modHooks())
+    try {
+      h[name]?.(...args);
+    } catch (e) {
+      console.error(`module hook ${name}`, e);
+    }
+}
+/** 처음으로 값을 돌려준 모듈의 값(없으면 null) */
+function modFirst(name, ...args) {
+  for (const h of modHooks()) {
+    let r = null;
+    try {
+      r = h[name]?.(...args);
+    } catch (e) {
+      console.error(`module hook ${name}`, e);
+    }
+    if (r) return r;
+  }
+  return null;
+}
+/** 스크립트 읽기 — 브라우저는 <script src>(CSP script-src 'self') · jsdom 시험은 window.BS_LOAD_SCRIPT 로 바꿔 낀다 */
+function modLoadScript(src) {
+  if (window.BS_LOAD_SCRIPT) return window.BS_LOAD_SCRIPT(src);
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = res;
+    s.onerror = () => rej(new Error(`module script ${src}`));
+    document.head.append(s);
+  });
+}
+async function modMount(man) {
+  let m = MOD_UI.get(man.id);
+  if (!m) {
+    m = { id: man.id, version: man.version, def: null, hooks: null, parts: [], links: [], mounted: false };
+    MOD_UI.set(man.id, m);
+    I18N.add(man.i18n);
+    const tpl = document.createElement('template');
+    tpl.innerHTML = man.html || ''; // 서버가 이 저장소의 모듈 폴더에서 낸 조각(바깥 코드 아님)
+    for (const part of tpl.content.querySelectorAll('template[data-slot]')) {
+      const frag = part.content.cloneNode(true);
+      I18N.apply(frag);
+      m.parts.push([part.dataset.slot, [...frag.childNodes]]);
+    }
+    m.links = (man.styles ?? []).map((href) => el('link', { rel: 'stylesheet', href, 'data-module': man.id }));
+  }
+  if (m.mounted) return;
+  for (const [slot, nodes] of m.parts) document.querySelector(`.mod-slot[data-slot="${slot}"]`)?.append(...nodes);
+  document.head.append(...m.links);
+  if (!m.def) for (const src of man.scripts ?? []) await modLoadScript(src);
+  if (!m.def) throw new Error(`module ${man.id}: bsModules.register 가 불리지 않음`);
+  m.hooks ??= m.def.setup?.(modCore()) ?? {};
+  m.mounted = true;
+  m.hooks.mount?.();
+}
+function modUnmount(m) {
+  try {
+    m.hooks?.unmount?.();
+  } catch (e) {
+    console.error('module unmount', e);
+  }
+  for (const [, nodes] of m.parts) for (const n of nodes) n.remove();
+  for (const l of m.links) l.remove();
+  m.mounted = false;
+}
+/** 설치 집합과 화면 조각을 맞춘다 — 부팅 때 · 모듈 알림 때. 한 번에 하나씩(겹쳐 부르면 줄 세움) · 목록을 못 받으면 지금 것을 그대로 둔다 */
+let modSyncing = Promise.resolve();
+function syncModuleUi() {
+  return (modSyncing = modSyncing.then(syncModuleUiNow, syncModuleUiNow));
+}
+async function syncModuleUiNow() {
+  let list;
+  try {
+    list = (await api('GET', '/modules/')).modules ?? [];
+  } catch {
+    return;
+  }
+  const want = new Set(list.map((x) => x.id));
+  for (const m of MOD_UI.values()) if (m.mounted && !want.has(m.id)) modUnmount(m);
+  for (const man of list)
+    try {
+      await modMount(man);
+    } catch (e) {
+      console.error(e);
+    }
 }
 
 // ───── 시작 ─────
@@ -3797,13 +3958,11 @@ async function boot() {
     return showLogin();
   }
   S.me = me.participant;
+  noteServerVersion(me);
   S.onCallOnly = new Set(me.on_call_only ?? []);
-  S.modules = new Set(me.modules ?? []); // 켠 선택 모듈(docs/MODULES.md)
-  // 꺼진 모듈의 자리는 안 그린다(선점 탭 = delegations)
+  applyModules(me.modules);
+  await syncModuleUi(); // 설치된 모듈의 화면 조각(머리 단추·패널) — 첫 대화를 열기 전에
   const dlgOn = S.modules.has('delegations');
-  document.querySelector('.menu-item[data-menu="claims"]').hidden = !dlgOn;
-  // 질문함(모듈 questions): 메뉴와 열린 수
-  $('tabbtn-claims').hidden = !dlgOn;
   $('me').textContent = S.me.name;
   $('logout-btn').hidden = false;
   $('top-aux-btn').hidden = false;
@@ -3873,17 +4032,67 @@ function mountLangSelect() {
   else menu.insertBefore(box, menu.querySelector('.menu-logout'));
 }
 mountLangSelect();
+// ───── 서버 판 표시(마스터 #2269 «화면에 판 표시가 없어 실제 쓰는 쪽에 적용됐는지 모르겠다») — 사이드바 맨 아래 언어 줄 밑 ─────
+// 화면 판 = 이 화면을 연 뒤 처음 받은 /api/me 의 server_version(서비스 워커가 네트워크 우선이라 그때 받은 셸이 그 서버 것).
+// 다시 연결 때 받은 판이 다르면(새 판 배포 뒤 새로 안 고침) 점 + «새로 고침 필요» — 누르면 새로 고친다. 화면 캐시 = 서비스 워커 캐시 이름의 vNN
+function mountVersionBadge() {
+  const foot = $('nav-foot');
+  if (!foot || $('ver-badge')) return;
+  const b = el('button', { type: 'button', id: 'ver-badge', class: 'ver-badge', hidden: true, 'aria-expanded': 'false' }, el('span', { class: 'ver-dot', 'aria-hidden': 'true', hidden: true }), el('span', { class: 'ver-txt' }), el('span', { class: 'ver-more' }));
+  b.addEventListener('click', () => {
+    if (S.verStale) return location.reload();
+    const open = b.getAttribute('aria-expanded') !== 'true';
+    b.setAttribute('aria-expanded', String(open));
+    renderVersionBadge();
+  });
+  foot.append(b);
+  if (self.caches?.keys)
+    caches
+      .keys()
+      .then((ks) => {
+        const m = ks.map((k) => /^brainstorm-shell-(v\d+)$/.exec(k)).find(Boolean);
+        S.swVer = m ? m[1] : null;
+        renderVersionBadge();
+      })
+      .catch(() => {});
+}
+function noteServerVersion(me) {
+  const v = me?.server_version;
+  if (!v) return;
+  if (!S.clientVer) S.clientVer = v;
+  S.serverVer = v;
+  S.serverCommit = me.server_commit ?? null;
+  S.verStale = S.clientVer !== v;
+  renderVersionBadge();
+}
+function renderVersionBadge() {
+  const b = $('ver-badge');
+  if (!b || !S.serverVer) return;
+  const srv = `v${S.serverVer}${S.serverCommit ? ` (${S.serverCommit})` : ''}`;
+  const sw = S.swVer ?? t('app.ver_sw_none');
+  const detail = S.verStale ? t('app.ver_stale_title', { client: `v${S.clientVer}`, server: srv, sw }) : t('app.ver_title', { server: srv, sw });
+  b.hidden = false;
+  b.classList.toggle('stale', !!S.verStale);
+  b.title = detail;
+  b.setAttribute('aria-label', detail);
+  b.querySelector('.ver-dot').hidden = !S.verStale;
+  b.querySelector('.ver-txt').textContent = S.verStale ? `v${S.clientVer} · ${t('app.ver_reload')}` : `v${S.serverVer}`;
+  const more = b.querySelector('.ver-more');
+  more.textContent = !S.verStale && b.getAttribute('aria-expanded') === 'true' ? `${t('app.ver_server')} ${srv} · ${t('app.ver_sw')} ${sw}` : '';
+  more.hidden = !more.textContent;
+}
+window.__noteServerVersion = noteServerVersion; // 시험용
+mountVersionBadge();
 boot();
 
 // ───── 좁은 화면(디자인 #782 · ≤760): ⋯ 시트 · 길게 눌러 글 동작 · 상단 점 · 짧은 자리표시 ─────
 // 머리 동작은 원래 버튼을 그대로 두고(넓은 화면·키보드 단축키가 쓴다) 시트가 그 버튼을 대신 누른다 — 숨김·이름은 열 때마다 원래 버튼에서 읽는다
-const SHEET_IDS = ['t-face', 't-merge', 't-md', 't-copy', 't-audit', 'fork-btn', 'aux-btn'];
+const SHEET_IDS = ['t-merge', 't-md', 't-copy', 't-audit', 'fork-btn', 'aux-btn'];
 const SHEET_TIDY = ['st-rename', 'st-pin', 'st-archive', 'st-unarchive', 'st-hide', 'st-unhide', 'st-trash', 'st-restore', 'st-purge'];
 function setSheet(open) {
   const sh = $('t-sheet');
   if (open) {
-    const item = (id) => {
-      const o = $(id);
+    const item = (o) => {
       if (!o || o.hidden || o.disabled) return null;
       const b = el('button', { type: 'button', role: 'menuitem', class: o.classList.contains('danger') ? 'danger' : '' }, o.textContent.trim());
       b.addEventListener('click', () => {
@@ -3892,8 +4101,9 @@ function setSheet(open) {
       });
       return b;
     };
-    const main = SHEET_IDS.map(item).filter(Boolean);
-    const tidy = $('t-menu').hidden ? [] : SHEET_TIDY.map(item).filter(Boolean); // 채팅방엔 «정리» 없음
+    // 모듈 머리 단추(.mod-slot convo-head)가 앞 — 그 다음 core 단추
+    const main = [...document.querySelectorAll('.mod-slot[data-slot="convo-head"] > button'), ...SHEET_IDS.map($)].map(item).filter(Boolean);
+    const tidy = $('t-menu').hidden ? [] : SHEET_TIDY.map($).map(item).filter(Boolean); // 채팅방엔 «정리» 없음
     sh.replaceChildren(...main, ...(tidy.length ? [el('div', { class: 'sheet-sec', 'aria-hidden': 'true' }, t('app.tidy')), ...tidy] : []));
   }
   sh.hidden = !open;
@@ -3925,11 +4135,14 @@ new MutationObserver(() => {
 {
   const long = $('body').placeholder;
   const mq = typeof matchMedia === 'function' ? matchMedia('(max-width: 760px)') : { matches: false, addEventListener() {} };
+  // 키 낮은 창(마스터 #2139 · style.css 같은 조건)도 머리 동작을 ⋯ 시트로 접는다 — 두 조건 다 벗어나면 시트를 닫는다
+  const short = typeof matchMedia === 'function' ? matchMedia(COMPACT_MQ) : { matches: false, addEventListener() {} };
   const apply = () => {
     $('body').placeholder = mq.matches ? t('app.msg_input') : long;
-    if (!mq.matches) setSheet(false);
+    if (!mq.matches && !short.matches) setSheet(false);
   };
   mq.addEventListener('change', apply);
+  short.addEventListener('change', apply);
   apply();
 }
 
@@ -4017,10 +4230,11 @@ function tagSuggest(ta) {
     st = { ...q, opts, i: keep };
     paint();
   };
-  const insert = (name) => {
+  // nl: 터치 키보드의 Enter 로 고르면 태그를 넣고 줄도 바꾼다(마스터 #2096 — 화면 키보드엔 «넣기»와 «줄바꿈»을 가를 키가 없다)
+  const insert = (name, nl = false) => {
     const v = ta.value;
     const after = v.slice(st.end);
-    const add = `#${name}${/^\s/.test(after) ? '' : ' '}`;
+    const add = nl ? `#${name}${after.startsWith('\n') ? '' : '\n'}` : `#${name}${/^\s/.test(after) ? '' : ' '}`;
     ta.value = v.slice(0, st.start) + add + after;
     const c = st.start + add.length;
     ta.setSelectionRange(c, c);
@@ -4028,17 +4242,17 @@ function tagSuggest(ta) {
     ta.dispatchEvent(new Event('input', { bubbles: true }));
     ta.focus();
   };
-  async function pick(i) {
+  async function pick(i, nl = false) {
     const o = st?.opts[i];
     if (!o) return;
-    if (o.tag) return insert(o.tag.name);
+    if (o.tag) return insert(o.tag.name, nl);
     if (!o.create) return;
     const keepSt = st;
     try {
       await api('POST', '/api/tags', { name: o.create });
       await loadTags();
       st = keepSt;
-      insert(o.create);
+      insert(o.create, nl);
     } catch (e) {
       notify(t('app.failed_title'), e.message);
     }
@@ -4060,7 +4274,7 @@ function tagSuggest(ta) {
         if (!pickable) return;
         e.preventDefault();
         e.stopImmediatePropagation();
-        pick(st.i);
+        pick(st.i, e.key === 'Enter' && touchKeys());
       } else if (e.key === 'Escape') {
         e.preventDefault();
         e.stopImmediatePropagation();

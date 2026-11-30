@@ -538,6 +538,16 @@ const MIGRATIONS: Migration[] = [
   UPDATE tags SET kind = 'meta' WHERE name IN ('개선안','버그','보고','피드백','결정','개발','기획','질문','제안','회고','정정','요청');
   ALTER TABLE threads ADD COLUMN pinned_tag_id TEXT;
   `,
+  // 23 — 모듈 설치 상태(2026-11-27 v0.53.0 · 마스터 #2098 · docs/MODULES.md 3절): 관리 화면·CLI 로 다시 띄우지 않고 설치/제거.
+  //     행이 있으면 행이 정답 · 없으면 env BRAINSTORM_MODULES 가 기본값(옛 설치·.111 의 all 이 그대로 켜져 있게). 제거해도 모듈 표·행은 안 지운다.
+  `
+  CREATE TABLE module_installs (
+    module     TEXT PRIMARY KEY,
+    installed  INTEGER NOT NULL CHECK (installed IN (0,1)),
+    changed_at INTEGER,
+    changed_by TEXT
+  );
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

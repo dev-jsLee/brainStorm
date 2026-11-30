@@ -34,9 +34,11 @@ w.Element.prototype.scrollIntoView = () => {};
 w.addEventListener('error', (e) => errors.push('error: ' + e.message));
 w.localStorage.setItem('bs.lang', 'ko');
 const src = (f) => fs.readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
+// 모듈 화면 스크립트(/modules/<id>/*.js · v0.54.0)는 브라우저에선 <script src> — jsdom(outside-only)은 여기서 받아 따로 읽는다
+w.BS_LOAD_SCRIPT = async (src) => w.eval(await (await w.fetch(src)).text());
 w.eval(
   (await (await fetch(new URL('/i18n-dict.js', base))).text()) +
-    '\n' + ['i18n.js', 'runs.js', 'admin.js', 'claims.js', 'face.js', 'questions.js', 'app.js'].map(src).join('\n') +
+    '\n' + ['i18n.js', 'runs.js', 'admin.js', 'claims.js', 'questions.js', 'app.js'].map(src).join('\n') +
     '\nwindow.__S = S; window.__route = route; window.__loadTags = loadTags; window.__loadThreads = loadThreads;',
 );
 const $ = (id) => w.document.getElementById(id);
@@ -165,6 +167,18 @@ ok(w.document.querySelector('#messages .tag-chip')?.getAttribute('href') === `#t
   ok(!box.hidden && box.textContent.includes('새 태그 #전력소모량'), '맞는 태그 없음 → 마스터에게 «새 태그» 줄');
   key('Escape');
   ok(box.hidden, 'Esc 로 닫힘');
+  // 터치 키보드(마스터 #2096): 목록에서 Enter 로 고르면 태그를 넣고 줄도 바꾼다 · 첫 줄 태그 줄 끝의 Enter 는 데스크톱에서도 보내지 않는다(기본 줄바꿈)
+  const mm = w.matchMedia;
+  w.matchMedia = (q) => ({ matches: /hover: none/.test(q), addEventListener() {} });
+  typeIn('#인');
+  key('Enter');
+  ok(ta.value === '#인프라\n' && ta.selectionStart === ta.value.length && box.hidden, '터치: Enter 로 #인프라 넣고 줄바꿈 (#2096)');
+  w.matchMedia = mm;
+  typeIn('#인프라 ');
+  const ev = new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  ta.dispatchEvent(ev);
+  await sleep(200);
+  ok(!ev.defaultPrevented && w.__S.outbox.length === 0, '데스크톱: 태그 줄 끝 Enter 는 안 보내고 줄바꿈에 맡김 (#2096)');
   ta.value = '';
 }
 

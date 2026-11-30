@@ -6,11 +6,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { KNOWN_MODULES, parseModules, type BrainstormModule } from '../src/modules.js';
-import { newThread, post, setup } from './helpers.js';
+import { KNOWN_MODULES, parseModules, writeInstall, type BrainstormModule } from '../src/modules.js';
+import { newThread, openWs, post, setup, waitFor } from './helpers.js';
 
 const probe: BrainstormModule = {
   id: 'merge',
+  manifest: { version: '0.0.1', name: 'mod.merge.name', description: 'mod.merge.desc' },
   migrations: [{ n: 1, sql: 'CREATE TABLE mod_probe (x INTEGER)' }],
   routes(f, ctx) {
     f.get('/api/mod-probe', async () => ({ rows: (ctx.db.prepare('SELECT COUNT(*) AS n FROM mod_probe').get() as { n: number }).n }));
@@ -159,5 +160,159 @@ describe('대면 모듈(face) 끄고 켜기', () => {
     assert.equal(pending.n, 1, '보통 채팅처럼 받는 이에게 배달');
     assert.equal((off.app.db.prepare('SELECT COUNT(*) AS n FROM face_rounds').get() as { n: number }).n, 1, '라운드도 안 생긴다');
     await off.close();
+  });
+});
+
+describe('모듈 설치/제거 — 다시 띄우지 않고(마스터 #2098 · 마이그레이션 23)', () => {
+  test('매니페스트 · GET /api/modules · 마스터 아니면 403', async () => {
+    const c = await setup();
+    const r = await c.master('GET', '/api/modules');
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json.modules.map((m: { id: string }) => m.id), [...KNOWN_MODULES]);
+    for (const m of r.json.modules) {
+      assert.match(m.version, /^\d+\.\d+\.\d+$/);
+      assert.equal(m.name, `mod.${m.id}.name`);
+      assert.equal(m.installed, false);
+      assert.equal(m.source, 'env');
+    }
+    assert.equal((await c.agent('alpha', 'GET', '/api/modules')).status, 403);
+    assert.equal((await c.agent('alpha', 'POST', '/api/modules/face/install')).status, 403);
+    assert.equal((await c.master('POST', '/api/modules/nope/install')).status, 404);
+    await c.close();
+  });
+
+  test('설치 → 경로 200 · 제거 → 404 module_off · 데이터는 남음 · 재시작 뒤 유지 · WS 알림 · 감사', async () => {
+    const c = await setup();
+    const off = await c.master('GET', '/api/delegations');
+    assert.equal(off.status, 404);
+    assert.equal(off.json.error, 'module_off');
+    const { ws, notices } = await openWs(c, { Cookie: c.cookie, Origin: c.base });
+    const ins = await c.master('POST', '/api/modules/delegations/install');
+    assert.equal(ins.status, 200, JSON.stringify(ins.json));
+    assert.equal(ins.json.changed, true);
+    assert.deepEqual(ins.json.modules, ['delegations']);
+    assert.notEqual(c.app.store.delegations, null);
+    assert.equal((await c.master('GET', '/api/delegations')).status, 200);
+    assert.deepEqual((await c.master('GET', '/api/me')).json.modules, ['delegations']);
+    const made = await c.agent('alpha', 'POST', '/api/delegations', { assignee: 'alpha', title: '남을 일', spec: 's', claims: [{ kind: 'path', repo: 'r', scope: 'a/' }] });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    await waitFor(async () => notices.some((n) => n.t === 'modules' && n.modules.includes('delegations')));
+    // 제거 — 경로가 바로 닫히고 칸은 비고 행은 남는다
+    const un = await c.master('POST', '/api/modules/delegations/uninstall');
+    assert.equal(un.json.changed, true);
+    assert.equal(c.app.store.delegations, null);
+    assert.equal((await c.master('GET', '/api/delegations')).json.error, 'module_off');
+    assert.equal((c.app.db.prepare('SELECT COUNT(*) AS n FROM delegations').get() as { n: number }).n, 1);
+    await waitFor(async () => notices.some((n) => n.t === 'modules' && n.modules.length === 0));
+    // 같은 상태로 또 누르면 noop
+    assert.equal((await c.master('POST', '/api/modules/delegations/uninstall')).json.changed, false);
+    const au = c.app.db.prepare("SELECT action, result FROM audit_log WHERE action LIKE 'module.%' ORDER BY id").all();
+    assert.deepEqual(au, [
+      { action: 'module.install', result: 'ok' },
+      { action: 'module.uninstall', result: 'ok' },
+      { action: 'module.uninstall', result: 'noop' },
+    ]);
+    ws.close();
+    // 다시 설치하면 옛 데이터 그대로 · 재시작 뒤에도 설치 유지
+    await c.master('POST', '/api/modules/delegations/install');
+    await c.restart();
+    const back = await c.master('GET', '/api/delegations');
+    assert.equal(back.status, 200);
+    assert.equal(back.json.delegations.length, 1);
+    const info = (await c.master('GET', '/api/modules')).json.modules.find((m: { id: string }) => m.id === 'delegations');
+    assert.equal(info.installed, true);
+    assert.equal(info.source, 'db');
+    assert.equal(info.changed_by, 'master');
+    await c.close();
+  });
+
+  test('행이 env 보다 앞선다 · 행 없는 모듈은 env 를 따른다', async () => {
+    const a = await setup({ modules: ['face', 'merge'] });
+    const dataDir = a.dataDir;
+    assert.deepEqual((await a.master('GET', '/api/me')).json.modules, ['face', 'merge']);
+    await a.master('POST', '/api/modules/face/uninstall');
+    await a.master('POST', '/api/modules/requests/install');
+    await a.close();
+    // env 를 all 로 바꿔 다시 띄워도 face 는 꺼진 채(행) · requests 는 켜진 채(행) · delegations·merge 는 env 대로
+    const b = await setup({ modules: [...KNOWN_MODULES] }, dataDir);
+    assert.deepEqual(b.app.modules.enabled(), ['delegations', 'requests', 'merge']);
+    assert.equal((await b.master('GET', `/api/threads/x/face`)).json.error, 'module_off');
+    await b.close();
+    const c2 = await setup({ modules: [] }, dataDir);
+    assert.deepEqual(c2.app.modules.enabled(), ['requests']);
+    await c2.close();
+  });
+
+  test('요청 모듈을 켜면 claim 의 request_rule 이 바로 바뀐다', async () => {
+    const c = await setup();
+    const th = await newThread(c, '요청 켜기', 'alpha', ['alpha', 'beta']);
+    const claim = async () => {
+      await post(c, th, '부름', { recipients: ['alpha'] });
+      const cl = (await c.agent('alpha', 'POST', '/api/adapter/claim', { worker: 'a' })).json.claim;
+      await c.agent('alpha', 'POST', `/api/adapter/deliveries/${cl.delivery.id}/ack`, { lease_token: cl.delivery.lease_token });
+      await c.agent('alpha', 'POST', `/api/adapter/runs/${cl.run.id}/start`, { run_token: cl.run.run_token });
+      await c.agent('alpha', 'POST', `/api/adapter/runs/${cl.run.id}/complete`, { run_token: cl.run.run_token, body: '답' });
+      return cl.request_rule;
+    };
+    assert.equal(await claim(), false);
+    await c.master('POST', '/api/modules/requests/install');
+    assert.equal(await claim(), true);
+    assert.equal((await c.master('GET', '/api/request-pairs')).status, 200);
+    await c.close();
+  });
+
+  test('관리 CLI 가 바꾼 행을 돌고 있는 서버가 맞춘다(sync)', async () => {
+    const c = await setup();
+    writeInstall(c.app.db, 'merge', true, 'cli:root');
+    assert.equal(c.app.modules.sync(), true);
+    assert.deepEqual(c.app.modules.enabled(), ['merge']);
+    assert.notEqual(c.app.store.merge, null);
+    writeInstall(c.app.db, 'merge', false, 'cli:root');
+    c.app.modules.sync();
+    assert.equal(c.app.store.merge, null);
+    await c.close();
+  });
+});
+
+describe('모듈 화면 조각 — /modules/<id>/(v0.54.0 · 마스터 #2098 2단계)', () => {
+  test('꺼지면 404 module_off · 설치하면 다시 띄우지 않고 매니페스트·파일 · 목록 밖 404', async () => {
+    const c = await setup();
+    const get = (p: string) => fetch(c.base + p);
+    assert.equal((await get('/face.js')).status, 404, '옛 core 길 /face.js 없음');
+    assert.deepEqual(await (await get('/modules/')).json(), { modules: [] });
+    const off = await get('/modules/face/');
+    assert.equal(off.status, 404);
+    assert.equal(((await off.json()) as { error: string }).error, 'module_off');
+    assert.equal((await get('/modules/face/face.js')).status, 404);
+    assert.equal((await get('/modules/face/face.css')).status, 404);
+
+    assert.equal((await c.master('POST', '/api/modules/face/install')).status, 200);
+    const list = (await (await get('/modules/')).json()) as { modules: { id: string }[] };
+    assert.deepEqual(list.modules.map((m) => m.id), ['face']);
+    const man = (await (await get('/modules/face/')).json()) as { id: string; version: string; scripts: string[]; styles: string[]; html: string; i18n: Record<string, Record<string, string>> };
+    assert.equal(man.id, 'face');
+    assert.deepEqual(man.scripts, [`/modules/face/face.js?v=${man.version}`]);
+    assert.deepEqual(man.styles, [`/modules/face/face.css?v=${man.version}`]);
+    assert.match(man.html, /<template data-slot="convo-head">[\s\S]*id="t-face"/);
+    assert.match(man.html, /<template data-slot="convo-main">[\s\S]*id="face"/);
+    assert.equal(man.i18n.ko['face.mode'], '대면 모드');
+    assert.deepEqual(Object.keys(man.i18n).sort(), ['en', 'ko']);
+    assert.deepEqual(Object.keys(man.i18n.en).sort(), Object.keys(man.i18n.ko).sort(), 'ko·en 같은 키');
+    const js = await get(man.scripts[0]);
+    assert.equal(js.status, 200);
+    assert.match(js.headers.get('content-type') ?? '', /javascript/);
+    assert.equal(js.headers.get('cache-control'), 'no-cache');
+    assert.match(await js.text(), /bsModules\.register\(\{\s*id: 'face'/);
+    assert.match((await get('/modules/face/face.css')).headers.get('content-type') ?? '', /text\/css/);
+    // 목록 밖·모르는 모듈·꾸민 경로
+    for (const p of ['/modules/face/face.html', '/modules/face/store.js', '/modules/face/..%2Findex.js', '/modules/nope/', '/modules/delegations/claims.js'])
+      assert.equal((await get(p)).status, 404, p);
+    // core 사전에는 face 화면 키가 없다(모듈 사전으로 옮김)
+    assert.ok(!(await (await get('/i18n-dict.js')).text()).includes('"face.mode"'));
+
+    assert.equal((await c.master('POST', '/api/modules/face/uninstall')).status, 200);
+    assert.equal((await get('/modules/face/face.js')).status, 404, '제거하면 바로 404');
+    assert.deepEqual(await (await get('/modules/')).json(), { modules: [] });
+    await c.close();
   });
 });

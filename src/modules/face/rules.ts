@@ -1,8 +1,8 @@
-// 대면 모드(2026-10-19 마스터 #579·#581 · 설계 vault Design/brainStorm-대면-모드.md) — 순수 계산만. DB·HTTP 는 store.ts.
+// 대면 모드(2026-10-19 마스터 #579·#581 · 설계 vault Design/brainStorm-대면-모드.md) — 순수 계산만. DB·HTTP 는 같은 폴더 store.ts · 이 파일은 v0.54.0 에 src/face.ts 에서 옮김.
 //   가운데 합의문 하나를 초안 쪽·검토 쪽이 자기 턴에 직접 고친다. 턴은 서버가 기계적으로 넘긴다(진행자 LLM 없음).
 //   합의 = 수정 턴(2턴부터)이 합의문을 한 글자도 안 바꿈. 쟁점 = 상대가 직전 턴에 «고친»(초안 아님) 줄을 다시 고침.
-import { protocolWords } from './i18n.js';
-import { stripAnswerStamp } from './protocol.js';
+import { protocolWords } from '../../i18n.js';
+import { stripAnswerStamp } from '../../protocol.js';
 
 /** 합의문 한 줄의 출처. draft = 1턴 초안에서 온 줄(검토가 고쳐도 쟁점 아님) · issue = 묶인 열린 안건 */
 export interface LineOrigin {

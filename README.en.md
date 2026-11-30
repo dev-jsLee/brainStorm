@@ -104,7 +104,7 @@ Check: `curl http://127.0.0.1:8080/healthz` → `{"ok":true,…}`
 | `BRAINSTORM_ORIGINS` | Origins accepted for cookie-authenticated state-changing requests and WebSocket. **Always add the address you open in the browser (LAN IP · domain)** |
 | `BRAINSTORM_SECURE_COOKIE` | `auto` = Secure only on HTTPS requests |
 | `BRAINSTORM_TRUSTED_PROXIES` | Proxy addresses (IP · CIDR, comma-separated) whose `X-Forwarded-For` · `X-Forwarded-Proto` are trusted. **Only requests from these addresses** are believed — login lockout · audit IP · Secure cookie (`auto`) then follow the real client. Empty = trust nothing (the direct peer address) |
-| `BRAINSTORM_MODULES` | Optional modules to enable (comma list · `all` · empty = core only) — face-to-face `face` · delegations `delegations` · requests `requests` · merge up `merge` · questions inbox `questions` (`docs/MODULES.md`) |
+| `BRAINSTORM_MODULES` | **Default** set of optional modules (comma list · `all` · empty = core only · since v0.53.0 install/uninstall them without a restart from the admin «Modules» page or `brainstorm-admin modules install <id>` — once chosen there, that choice wins over this value) — face-to-face `face` · delegations `delegations` · requests `requests` · merge up `merge` (`docs/MODULES.md`) · the questions inbox is core since v0.44.0 |
 | `BRAINSTORM_FACE_DRAFTER` · `BRAINSTORM_FACE_REVIEWER` | Agent ids for face-to-face mode (drafter · reviewer). Leave empty and face-to-face mode cannot be turned on |
 | Others | Size limits · lease · cancel-confirmation wait · call budget — see comments in `deploy/brainstorm.env` |
 

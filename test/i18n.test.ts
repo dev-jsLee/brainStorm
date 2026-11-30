@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, test } from 'node:test';
 import { buildPrompt } from '../adapter/openclaw-channel/src/mapping.js';
-import { parseFaceAnswer } from '../src/face.js';
+import { parseFaceAnswer } from '../src/modules/face/rules.js';
 import { languages, t } from '../src/i18n.js';
 import type { Message } from '../src/protocol.js';
 import { renderFace, requestRule } from '../src/protocol.js';

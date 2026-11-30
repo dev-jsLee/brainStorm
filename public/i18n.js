@@ -40,6 +40,14 @@ const I18N = (() => {
     locale: t('_meta.locale') === '_meta.locale' ? lang : t('_meta.locale'),
     t,
     apply,
+    /** 모듈 사전을 더한다(v0.54.0 · 설치된 모듈의 화면 조각 · app.js syncModuleUi) — {언어: {키: 값}} · 이미 있는 키(core)는 안 덮는다 */
+    add(dicts) {
+      for (const [l, d] of Object.entries(dicts || {})) {
+        const into = B.dicts[l];
+        if (!into) continue;
+        for (const [k, v] of Object.entries(d || {})) if (!(k in into)) into[k] = v;
+      }
+    },
     /** 이 기기의 언어를 바꾼다(다시 읽어야 화면 전체가 바뀐다) */
     save(l) {
       try {

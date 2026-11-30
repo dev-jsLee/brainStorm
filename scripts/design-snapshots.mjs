@@ -41,10 +41,12 @@ w.HTMLFormElement.prototype.requestSubmit = function () {
 };
 w.Element.prototype.scrollIntoView = () => {};
 w.localStorage.setItem('bs.lang', process.env.BS_UI_LANG || 'ko');
+// 모듈 화면 스크립트(/modules/<id>/*.js · v0.54.0)는 브라우저에선 <script src> — jsdom(outside-only)은 여기서 받아 따로 읽는다
+w.BS_LOAD_SCRIPT = async (src) => w.eval(await (await w.fetch(src)).text());
 w.eval(
   (await (await fetch(new URL('/i18n-dict.js', base))).text()) +
     '\n' +
-    ['i18n.js', 'runs.js', 'admin.js', 'claims.js', 'face.js', 'questions.js', 'app.js'].map((f) => fs.readFileSync(new URL(f, PUB), 'utf8')).join('\n') +
+    ['i18n.js', 'runs.js', 'admin.js', 'claims.js', 'questions.js', 'app.js'].map((f) => fs.readFileSync(new URL(f, PUB), 'utf8')).join('\n') +
     '\nwindow.__S = S;',
 );
 const $ = (id) => w.document.getElementById(id);

@@ -15,7 +15,7 @@
 > 모듈이면 `src/modules/<id>/` 꼴(3절)로 처음부터 짓고 꺼진 상태 시험을 같이 쓴다. 정하는 것은 마스터 몫이다 — 구현 에이전트가 착수 보고 첫 줄에 «core / 모듈(id)» 안과 근거를 적고, 마스터가 바꾸면 따른다.
 >
 > **모듈은 이 저장소 안에서만 만든다.** 바깥 코드를 불러들이는 플러그인 적재(동적 import·외부 패키지 경로·마켓)는 만들지 않는다.
-> 사용자가 고르는 것은 «어느 모듈을 켤까»뿐이다 — 지금은 `BRAINSTORM_MODULES` 에 이름을 적는 것이 설치다.
+> 사용자가 고르는 것은 «어느 모듈을 켤까»뿐이다 — **v0.53.0 부터 관리 화면 «모듈»(또는 `brainstorm-admin modules install <id>`)이 설치다**(마스터 #2098 · 다시 띄우지 않음). `BRAINSTORM_MODULES` 는 아직 한 번도 고르지 않은 모듈의 기본값으로 남았다.
 
 이 문서는 분리의 기준과 결과다. **v0.25.0 에 분리가 끝났다**(마스터 #1193·#1196·#1207·#1213): 모듈 넷(`face`·`delegations`·`requests`·`merge`)은 — v0.40.0 에 다섯째 `questions` 가 모듈로 섰다가 v0.44.0 에 core 로 들어갔다 — `src/modules/<id>/` 에 있고, `BRAINSTORM_MODULES` 에 없으면 안 붙는다.
 
@@ -50,7 +50,7 @@
 
 | id | 기능 | 표(마이그레이션) | 경로 | UI | core 에 닿는 곳 |
 |---|---|---|---|---|---|
-| `face` | 대면 — 가운데 합의문을 둘이 번갈아 고침 | `face_rounds`·`face_revs`·`face_issues`(16) · `threads.mode` | `/api/threads/:id/face` · `/api/face/:id/*` 4 | `face.js` | 마스터 글 올림(1749–1847) · claim 칸 `face`(2371) · 완료 가로채기(2537) · 실패(2713) · 스레드 모드 설정 |
+| `face` | 대면 — 가운데 합의문을 둘이 번갈아 고침 | `face_rounds`·`face_revs`·`face_issues`(16) · `threads.mode` | `/api/threads/:id/face` · `/api/face/:id/*` 4 · 화면 `/modules/face/*` | `src/modules/face/ui/`(v0.54.0 — 모듈 폴더) | 마스터 글 올림(1749–1847) · claim 칸 `face`(2371) · 완료 가로채기(2537) · 실패(2713) · 스레드 모드 설정 |
 | `delegations` | 위임 대장 — 일감과 만질 범위 선점 | `delegations`·`claims`(12) | `/api/delegations*` 8 | `claims.js` | 참여자 비활성(853–940) · WS `delegation` 알림 |
 | `requests` | 에이전트 간 «요청»(`요청→`·`보류:`) · 짝 · 사슬 깊이 | `request_pairs`·`request_holds`(14) · `messages.source_kind='request'` | `/api/request-pairs` · holds | `app.js` 일부 | 완료 처리 안의 `parseRequest`·`parseHold`(2542·2574) |
 | `merge` | 하위 스레드를 상위로 합치기 | `thread_merges`(17) | `/api/threads/:id/merge` | `app.js` 일부 | 스레드 목록에서 합친 하위 빼기 · 맥락 |
@@ -61,24 +61,34 @@
 
 ```
 src/modules/<id>/
-  index.ts   export const xModule: BrainstormModule — 붙이기(attach)·경로(routes)
+  index.ts   export const xModule: BrainstormModule — 붙이기(attach)·경로(routes)·화면(ui)
   store.ts   모듈의 일. class XStore { constructor(readonly s: Store) } — core 안쪽은 this.s.… 로 부른다
+  rules.ts   (있으면) 순수 계산 — DB·HTTP 없음(face 의 합의문 계산)
+  ui/        (있으면) 화면 조각 — <id>.js · <id>.html · <id>.css · i18n/ko.json·en.json (v0.54.0 · 6절)
 ```
 
 ```ts
 interface BrainstormModule {
   id: ModuleId;
-  migrations?: { n: number; sql: string }[];  // 모듈 자기 번호 — module_migrations(module, n) 에 적는다
-  attach?(store: Store): void;                // Store 의 자기 칸을 채운다(store.face 등) — 경로보다 먼저
-  routes?(f: FastifyInstance, ctx: ModuleCtx): void;  // 켜졌을 때만 붙는다
-  ui?: { scripts: string[] };
+  manifest: { version: string; name: string; description: string };  // 판(모듈 자기 판) · 이름·설명은 i18n 키(mod.<id>.name/desc · ko/en)
+  migrations?: { n: number; sql: string }[];  // 모듈 자기 번호 — module_migrations(module, n) 에 적는다 · 처음 설치할 때 돈다
+  attach?(store: Store): void;                // 설치: Store 의 자기 칸을 채운다(store.face 등)
+  detach?(store: Store): void;                // 제거: 그 칸을 null 로 — 데이터는 안 지운다
+  routes?(f: FastifyInstance, ctx: ModuleCtx): void;  // 서버가 뜰 때 늘 붙고, 꺼져 있으면 켜짐 검사가 404 module_off
+  ui?: { dir: string; scripts: string[]; styles?: string[]; html?: string };  // 화면 조각(v0.54.0 · 6절) — 설치돼 있을 때만 /modules/<id>/… 로 나간다
 }
 ```
 
 - 등록은 `src/modules.ts` 의 `REGISTRY` 한 줄. 이름은 `KNOWN_MODULES` — 모르는 이름이 env 에 있으면 서버가 시작을 멈춘다(오타로 기능이 조용히 꺼지지 않게).
 - `ModuleCtx` = db · cfg · store · auth(로그인 preHandler). core 안쪽 메서드 중 모듈이 부르는 것은 `@internal` 표시다.
 - **core 가 모듈을 부르는 자리는 칸 하나다**: `Store.face`·`.delegations`·`.requests`·`.merge` — 꺼지면 `null`. 일반 훅 목록을 따로 두지 않았다 — 칸을 보는 곳이 `grep 'this\.face'` 로 다 나오는 편이 지금 크기엔 낫다. 같은 자리를 여러 모듈이 다투게 되면 그때 판다.
-- 켜기: `BRAINSTORM_MODULES=face,delegations,requests,merge`(쉼표) 또는 `all`. 없으면 core 만. `/api/me.modules` 가 켠 목록이고 화면은 그것만 보고 그린다.
+- **설치/제거(v0.53.0 · 마스터 #2098)** — 다시 띄우지 않는다:
+  - 관리 화면 메뉴 «모듈»(마스터만): 모듈마다 카드(이름·설명·판·상태·정한 곳) + [설치]/[제거](제거는 확인창 «데이터는 남습니다»).
+  - API(마스터 쿠키만 · 그 밖 403 · 감사 `module.install`·`module.uninstall`): `GET /api/modules` → `{modules:[{id, version, name, description, installed, source: db|env, changed_at, changed_by, tables_kept?}]}` · `POST /api/modules/:id/install` · `POST /api/modules/:id/uninstall` → `{ok, changed, module, modules}`(같은 상태면 `changed:false` · 감사 `noop`) · 모르는 id 404 `unknown_module`.
+  - CLI: `brainstorm-admin modules list|install <id>|uninstall <id>` — DB 행만 바꾸고, 돌고 있는 서버가 5초마다 맞춘다(`ModuleHost.sync`).
+  - 상태는 표 `module_installs(module PK, installed, changed_at, changed_by)`(core 마이그레이션 23). **행이 있으면 행이 정답, 없으면 env `BRAINSTORM_MODULES`** 가 기본값(`face,delegations,…` 쉼표 · `all` · 비면 core 만 · 모르는 이름은 지금처럼 시작을 멈춘다) — 옛 설치와 `.111` 의 `all` 은 그대로 켜져 있다. 한 번 화면에서 고른 모듈은 env 를 바꿔도 행을 따른다.
+  - 어떻게: 모든 모듈의 경로를 늘 붙이고(`ModuleHost.mount` — 모듈마다 Fastify 하위 문맥 + `onRequest` 켜짐 검사), 설치 = 모듈 마이그레이션 + `attach`, 제거 = `detach`(Store 칸 null). 경로 핸들러는 `store.<칸>!` 을 부를 때마다 읽는다(붙일 때 잡아 두지 않는다). 바뀌면 WS `{t:'modules', modules}` → 열린 화면이 `/api/me` 를 다시 받아 단추·탭을 다시 그리고 연 대화를 다시 읽는다.
+  - 살아 있는 집합을 보는 곳: `/api/me.modules` · MCP 도구 목록(`mountMcp` 이 부를 때마다) · claim 의 `request_rule`·`face`(Store 칸) — `cfg.modules` 는 이제 기본값으로만 읽는다.
 - 끄면: 경로 404 · 단추·탭 없음 · 표와 행은 그대로(다시 켜면 돌아온다). 끝줄 `요청→`·`보류:` 는 그냥 글이 되고 claim 의 `request_rule: false` 로 어댑터가 규약을 안 싣는다.
 - **옛 마이그레이션(12·14·16·17)은 core 에 그대로 둔다.** 이미 깔린 DB 의 번호를 다시 쓰면 위험하다 — 모듈을 꺼도 그 표는 비어서 남을 뿐이다. 새 모듈의 표부터 `migrations` 로 만든다.
 - CLI 는 모듈 켜짐과 상관없이 자기가 부를 모듈 일을 직접 만든다(`new RequestStore(store)`).
@@ -92,9 +102,143 @@ interface BrainstormModule {
 | 3 | `delegations` | v0.25.0 |
 | 4 | `requests` — 끝줄 파서·보류·짝 · claim `request_rule` | v0.25.0 |
 | 5 | `merge` · `forward` 는 core 로 판정 | v0.25.0 |
+| 6 | 설치/제거 1단계 — 매니페스트 · `module_installs`(마이그레이션 23) · 다시 띄우지 않는 설치 · `/api/modules` · 관리 화면 «모듈» · CLI `modules` (마스터 #2098) | v0.53.0 |
+| 7 | 2단계 첫 판 — 화면 손잡이(`window.bsModules.register`) · `/modules/<id>/…` · `face` 화면을 `src/modules/face/ui/` 로(face.js·마크업·css·i18n) · `src/face.ts` → `src/modules/face/rules.ts` · SW 모듈 조각 네트워크 우선 (마스터 #2098) | v0.54.0 |
 
 시험: `npm test` 는 기본이 core 만이고 모듈 시험은 `setup({ modules: [...] })` 로 켠다 · `test/modules.test.ts` 가 모듈마다 끔/켬을 본다. 화면은 `scripts/ui-smoke.mjs`(전부 켬) + `scripts/ui-smoke-core.mjs`(core 만) — `npm run test:ui` 가 둘 다 돈다.
 
-배포: 우리 `.111` 은 env 에 `BRAINSTORM_MODULES=all` — 새 설치의 기본은 core 만이다. **옛 설치를 올릴 때는 env 에 이 줄을 먼저 넣는다** — 안 넣으면 대면·위임 대장·요청·합치기가 꺼진다(데이터는 남는다).
+배포: 우리 `.111` 은 env 에 `BRAINSTORM_MODULES=all` — 새 설치의 기본은 core 만이다. **옛 설치를 올릴 때는 env 에 이 줄을 먼저 넣거나, 올린 뒤 관리 화면 «모듈»에서 설치한다** — 안 하면 대면·위임 대장·요청·합치기가 꺼진다(데이터는 남는다).
 
 새 기능을 올릴 때: 없어도 대화가 돌면 `src/modules/<새 id>/` 로 시작한다 — `KNOWN_MODULES`·`REGISTRY` 에 한 줄씩, 표는 `migrations`, 끔/켬 시험 한 벌.
+
+## 5. 2단계: 화면 조각까지 모듈 폴더로 (마스터 #2098 · `face` 는 v0.54.0 에 끝남 · 나머지 셋은 다음 판)
+
+1단계(v0.53.0)는 서버 쪽만 모듈 폴더에 모았다 — 화면은 아직 core 파일 안에 흩어져 있다(`public/face.js` · `index.html` 의 대면 마크업 · `style.css` 의 대면 규칙 · `i18n/*.json` 의 `face.*` 키 · `app.js` 안 합치기·요청 보류 줄). 2단계는:
+
+- `src/modules/face/ui/` 에 `face.js`·대면 마크업 조각(html)·CSS·i18n(`ko.json`·`en.json`)을 옮긴다. 서버가 설치된 모듈의 `ui` 조각만 내어 준다(`/modules/<id>/…` · 서비스 워커 캐시 목록도 설치 집합을 따름).
+- core `app.js` 에 화면 쪽 모듈 손잡이를 둔다 — 대화 머리 단추 · 보조 패널 탭 · 글 행 꾸밈 · WS 알림 받기 · 사전 더하기 정도의 작은 등록 함수(`registerModuleUi({ id, headerButtons, tabs, onNotice, … })`). 설치/제거 알림이 오면 그 조각을 붙이거나 떼고, 새로 고치지 않는다.
+- 같은 꼴을 `delegations`(claims.js · 선점 탭) · `requests`(보류 줄) · `merge`(머리 단추·묶음 상자)에 차례로 넓힌다.
+- **v0.54.0 에 한 것**(`face`): 위 첫째·둘째 — 손잡이 꼴은 아래 6절이 정본이다(계획의 `registerModuleUi` 는 `window.bsModules.register` 가 됐다). 다음 판에 남은 것: `delegations`(선점 탭 — 손잡이에 «보조 패널 탭» 자리가 더 필요) · `requests`(글 행의 보류 줄 — «글 행 꾸밈» 자리) · `merge`(머리 단추는 지금 자리로 되고, 묶음 상자는 «글 행 꾸밈»). 새 자리가 필요해지면 6절 표에 한 줄 더하고 core 에 그 부르는 곳 하나를 둔다.
+- 이 저장소 안에서만 — 바깥 코드 적재·외부 패키지·마켓은 여전히 만들지 않는다(머리의 마스터 결정).
+
+## 6. 모듈 만드는 법 (v0.54.0 · 마스터 #2098)
+
+새 모듈을 지을 사람은 이 절만 보면 된다. 본보기는 `src/modules/face/`(서버·화면 다 있음)와 `src/modules/merge/`(서버만).
+**모듈은 이 저장소 안에서만** — 바깥 코드를 읽어 들이는 길(동적 import·외부 패키지·마켓)은 만들지 않는다.
+
+### 6.1 폴더
+
+```
+src/modules/<id>/
+  index.ts          매니페스트·마이그레이션·attach/detach·routes·ui 를 담은 BrainstormModule 하나를 export
+  store.ts          모듈의 일(class XStore { constructor(readonly s: Store) }) — core 안쪽 메서드는 this.s.… (@internal 표시된 것만)
+  rules.ts          (선택) 순수 계산 — 시험이 직접 부른다
+  ui/<id>.js        (선택) 화면 스크립트 — 6.5
+  ui/<id>.html      (선택) 화면 마크업 조각 — <template data-slot="…">
+  ui/<id>.css       (선택) 화면 규칙
+  ui/i18n/ko.json   (화면이 있으면) 화면 글자 — en.json 등 core 의 모든 언어가 같은 키로
+```
+
+### 6.2 등록 — 세 줄
+
+1. `src/modules.ts` 의 `KNOWN_MODULES` 에 `'<id>'` · `REGISTRY` 에 `xModule` · import 한 줄.
+2. Store 에 칸이 필요하면 `store.ts` 에 `x: XStore | null = null` 하나 — core 가 모듈을 부르는 자리는 이 칸뿐이다(`grep 'this\.x'` 로 다 나오게).
+3. 관리 화면 카드 글자: core 사전 `i18n/ko.json`·`en.json` 에 `mod.<id>.name`·`mod.<id>.desc`(모듈이 꺼져 있어도 카드는 보여야 하므로 core 사전).
+
+### 6.3 매니페스트 · 마이그레이션 · 서버 경로
+
+```ts
+export const xModule: BrainstormModule = {
+  id: 'x',
+  manifest: { version: '1.0.0', name: 'mod.x.name', description: 'mod.x.desc' },   // 모듈 폴더를 고치면 version 을 올린다(화면 조각 ?v= 에도 쓰임)
+  migrations: [{ n: 1, sql: 'CREATE TABLE x_items (…)' }],                     // 모듈 자기 번호 · module_migrations(module,n) · 처음 설치할 때 돈다 · 고친 번호는 다시 쓰지 않는다
+  attach(store) { store.x = new XStore(store); },                              // 설치할 때마다
+  detach(store) { store.x = null; },                                           // 제거 — 데이터는 안 지운다
+  routes(f, { store, auth }) {                                                 // 서버가 뜰 때 늘 붙고, 꺼져 있으면 켜짐 검사가 404 module_off
+    const x = () => store.x!;                                                  // 부를 때마다 읽는다(붙일 때 잡아 두지 않는다)
+    f.get('/api/x', { preHandler: auth }, async (req) => x().list(req.principal!));
+  },
+  ui: { dir: fileURLToPath(new URL('./ui/', import.meta.url)), scripts: ['x.js'], styles: ['x.css'], html: 'x.html' },
+};
+```
+
+- 설치/제거는 서버를 다시 띄우지 않는다 — 관리 화면 «모듈» · `POST /api/modules/<id>/install|uninstall` · CLI `brainstorm-admin modules …`. 바뀌면 WS `{t:'modules'}`.
+- 서버 글자(오류 안내 `err.*` · 서버가 쓰는 글 `srv.*` · 에이전트 규약 `prompt.*`)는 core 사전에 둔다 — 서버의 `t()` 는 core 사전만 읽는다.
+- 에이전트 claim 에 칸을 싣거나 완료를 가로채야 하면 core 의 그 자리에서 `this.x?.…` 로 부른다(face 의 claim `face` 칸 · 완료 가로채기가 본보기).
+
+### 6.4 화면 조각이 나가는 길(서버)
+
+| 길 | 무엇 | 꺼져 있으면 |
+|---|---|---|
+| `GET /modules/` | 설치된 모듈 중 `ui` 가 있는 것의 매니페스트 `{modules:[{id, version, scripts, styles, html, i18n}]}`(REGISTRY 순서) | 그 모듈이 빠짐 |
+| `GET /modules/<id>/` | 그 모듈 매니페스트 하나(`html` 은 본문 그대로 · `i18n` 은 `{언어: 사전}`) | 404 `module_off` |
+| `GET /modules/<id>/<파일>` | `ui.scripts`·`ui.styles` 에 적은 파일만(이름 `[A-Za-z0-9_-]+.(js\|css)`) · `?v=<판>` 은 무시 | 404 `module_off` · 목록 밖은 404 `not_found` |
+
+- 모두 `Cache-Control: no-cache` · 로그인 없이 읽힌다(core 정적 파일과 같음 — 화면 코드에 비밀을 두지 않는다).
+- 파일은 서버가 뜰 때 `ui.dir` 에서 확인한다 — 없으면 시작을 멈춘다(«npm run build 가 ui 폴더를 복사했나»).
+- **빌드**: `npm run build` 의 `scripts/copy-module-ui.mjs` 가 `src/modules/*/ui/` 를 `dist/src/modules/*/ui/` 로 복사한다(tsc 는 .ts 만 옮김 · 배포는 `dist` 만 가져감).
+- **서비스 워커**(`public/sw.js`): `/modules/…` 는 셸에 미리 넣지 않고 네트워크 우선 — 받은 것만 담아 두고(끊겼을 때만 씀) 404 를 받으면 담아 둔 것을 지운다. 그래서 설치 집합이 바뀌어도 SW 판을 올릴 필요는 없다(core 셸 파일을 고칠 때만 올린다).
+
+### 6.5 화면 손잡이(브라우저 · `public/app.js` «모듈 화면 손잡이»)
+
+부팅 때(첫 대화를 열기 전)와 모듈 알림 때 `syncModuleUi()` 가 `GET /modules/` 를 받아 맞춘다 — **새로 고치지 않는다**:
+
+1. 처음 보는 모듈: `i18n` 을 `I18N.add` 로 더하고(core 키는 안 덮음) · `html` 의 `<template data-slot="이름">` 마다 그 내용을 `I18N.apply` 한 뒤 core `index.html` 의 `.mod-slot[data-slot="이름"]` 에 붙이고 · css 를 `<link data-module="<id>">` 로 붙이고 · 스크립트를 순서대로 **한 번** 읽는다(브라우저는 `<script src>` — CSP `script-src 'self'`).
+2. 스크립트는 `window.bsModules.register({ id, setup(core) { …; return hooks } })` 를 부른다. `setup` 은 모듈마다 **한 번**.
+3. 제거되면 `hooks.unmount()` → 조각 노드·css 를 뗀다(노드는 버리지 않음). 다시 설치되면 같은 노드를 다시 붙이고 `hooks.mount()`(스크립트·setup 은 다시 안 함 — 걸어 둔 이벤트가 그대로 산다).
+
+**자리**(`data-slot`) — 지금 있는 것:
+
+| 이름 | 어디 | 쓰는 모듈 |
+|---|---|---|
+| `convo-head` | 대화 머리 단추 줄(«상위로 합치기» 앞) · 좁은 화면 ⋯ 시트에도 이 안의 `button` 이 앞에 들어감 | face(«대면 모드») |
+| `convo-main` | 대화 칸 — 메시지 목록(`#messages`) 바로 뒤 | face(세 열 `#face`) |
+
+자리 상자는 `display: contents` 라 조각이 그 줄·열의 칸이 된다. 새 자리가 필요하면 `index.html` 에 `.mod-slot` 하나 + 이 표 한 줄.
+
+**`core`**(setup 이 받는 것 — 이것 밖의 core 전역에 기대지 않는다. 모듈 스크립트는 따로 읽힌다):
+`S`(화면 상태 — `S.cur`·`S.detail`·`S.messages`·`S.me`·`S.modules`…) · `$`(id) · `el`(태그, 속성, …자식) · `t`(키, 값) · `api`(method, path, body) · `ask`({title,text,ok}) · `notify`(제목, 글) · `announce`(화면 읽기 알림) · `pname`(참여자 id → 이름) · `fillBody`(노드, 본문, 원문?) · `isPlain`(스레드) · `fmtHm`(시각) · `ensureSeq`(seq) · `loadOlder`(n) · `loadDetail()` · `renderRecipients()`.
+더 필요하면 `modCore()` 에 하나 더하고 이 줄에 적는다.
+
+**hooks**(전부 선택 · 한 모듈의 오류는 잡아서 찍고 core 는 계속 돈다):
+
+| 이름 | 불리는 때 |
+|---|---|
+| `mount()` | 붙인 직후(처음 · 다시 설치) — 지금 연 대화에 맞춰 그린다 |
+| `unmount()` | 떼기 직전 — 숨겼던 core 칸을 되살리고(face: `#messages`) 제 상태를 비운다 |
+| `onThreadOpen(id)` | 다른 대화를 열 때(글을 받기 전) — 앞 대화 상태를 비운다 |
+| `onDetail(detail)` | 대화 상세를 받을 때마다(`loadDetail` — 머리·받는 이 칸을 그리기 직전) |
+| `onMessages()` | 새 글이 들어왔을 때 · 원문/마크다운 보기를 바꿨을 때 |
+| `onNotice(n)` | 모든 WS 알림 — 자기 것(`n.t`)만 골라 쓴다 |
+| `recipients(detail)` | 받는 이 칸을 그릴 때 — 노드 배열을 돌려주면 칩 대신 그것(처음 돌려준 모듈이 쥔다) · 아니면 `null` |
+
+모듈 스크립트 머리 꼴:
+
+```js
+'use strict';
+window.bsModules.register({
+  id: 'x',
+  setup(core) {
+    const { S, $, el, t, api } = core;
+    let mine = null;                       // 모듈 상태는 S 에 두지 않고 여기
+    $('x-btn').addEventListener('click', …); // 조각 노드는 떼었다 붙여도 같은 노드 — 이벤트는 여기서 한 번
+    return { mount() {…}, unmount() {…}, onDetail() {…}, onNotice(n) { if (n.t === 'x') … } };
+  },
+});
+```
+
+`window.bsModules.mounted()` 는 지금 붙은 모듈 id 목록(시험·디버그).
+
+### 6.6 화면 글자(i18n)
+
+- 화면 키는 `ui/i18n/<언어>.json` — 키 앞머리는 모듈 id(`x.…`), 마크업 조각의 `data-i18n` 은 `html.x.…`. core 사전과 **겹치면 안 된다**(core 를 안 덮으므로 모듈 글자가 안 보인다).
+- `npm run i18n:check` 가 모듈 사전도 본다: core 의 모든 언어 파일이 있나 · ko 와 같은 키·자리표시 · core·다른 모듈과 안 겹치나 · 코드(`ui/*.js`·`*.html`)가 부르는 키가 core 또는 모듈 ko 에 있나.
+
+### 6.7 시험
+
+- 서버: `test/<id>.test.ts` — `setup({ modules: ['<id>'] })` 로 켜서 · `test/modules.test.ts` 에 끔/켬 한 벌(경로 404 `module_off` · 데이터 남음 · 다시 켜면 그대로). 화면이 있으면 `/modules/<id>/` 404↔200 도.
+- 화면: `scripts/ui-smoke.mjs`(전부 켬) · `scripts/ui-smoke-core.mjs`(core 만 — 조각이 안 붙고 꺼진 길을 안 부름 · 재시작 없이 설치하면 조각이 붙고 제거하면 떨어짐 — face 가 본보기).
+  jsdom 은 `<script src>` 를 안 돌리므로 시험이 `window.BS_LOAD_SCRIPT = async (src) => w.eval(await (await w.fetch(src)).text())` 로 바꿔 낀다(그래서 모듈 스크립트는 core 전역 대신 `core` 만 쓴다).
+- 다 돌린다: `npm test` · `npm run test:ui` · `npm run i18n:check` · (배치를 바꿨으면) `npm run test:layout`.
+- 판: 모듈 폴더만 고쳤으면 `[mod:<id>]` 머리 + 모듈 `manifest.version` 을 올린다. core 의 손잡이·자리를 더했으면 `[core]` 도.
+

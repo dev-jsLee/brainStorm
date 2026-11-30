@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import WS from 'ws';
 import { setup, MASTER_PASS, newThread, post } from '../dist/test/helpers.js';
 
-const ctx = await setup();
+const ctx = await setup({ faceDrafter: 'alpha', faceReviewer: 'beta' }); // 모듈은 꺼짐 — 아래 face 설치 시험이 대면을 켤 때 쓸 두 쪽
 const base = ctx.base;
 const errors = [];
 const seen404 = [];
@@ -36,9 +36,11 @@ w.addEventListener('error', (e) => errors.push('error: ' + e.message));
 w.localStorage.setItem('bs.lang', 'ko');
 w.localStorage.setItem('bs.aux-tab', 'claims'); // 전에 선점 탭을 보던 사람 — 꺼지면 실행 탭으로 돌아가야 한다
 const src = (f) => fs.readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
+// 모듈 화면 스크립트(/modules/<id>/*.js · v0.54.0)는 브라우저에선 <script src> — jsdom(outside-only)은 여기서 받아 따로 읽는다
+w.BS_LOAD_SCRIPT = async (src) => w.eval(await (await w.fetch(src)).text());
 w.eval(
   (await (await fetch(new URL('/i18n-dict.js', base))).text()) +
-    '\n' + ['i18n.js', 'runs.js', 'admin.js', 'claims.js', 'face.js', 'questions.js', 'app.js'].map(src).join('\n') +
+    '\n' + ['i18n.js', 'runs.js', 'admin.js', 'claims.js', 'questions.js', 'app.js'].map(src).join('\n') +
     '\nwindow.__S = S; window.__openThread = openThread; window.__fetchNew = fetchNew;',
 );
 const $ = (id) => w.document.getElementById(id);
@@ -71,7 +73,7 @@ const kid = (await ctx.master('POST', `/api/threads/${th}/fork`, { from_seq: seq
 await w.__openThread(kid);
 await until(() => w.__S.detail?.thread?.id === kid, '하위 스레드 열림');
 await sleep(100);
-ok($('t-face').hidden, '«대면 모드» 단추 없음');
+ok(!$('t-face') && !$('face') && !w.document.querySelector('link[data-module]'), '«대면 모드» 단추·세 열·css 없음(조각을 안 붙임)');
 ok($('t-merge').hidden, '«상위로 합치기» 단추 없음');
 ok(w.__S.detail.request_holds === undefined, '보류 목록 칸 없음');
 ok(seen404.length === 0, `꺼진 모듈 경로를 안 부른다${seen404.length ? ': ' + seen404.join(', ') : ''}`);
@@ -103,6 +105,31 @@ const ids = [...$('messages').querySelectorAll(':scope > .msg')].map((n) => n.id
 ok(ids.indexOf(`m${i1}`) + 1 === ids.indexOf(`m${a1}`) && ids.indexOf(`m${a1}`) + 1 === ids.indexOf(`m${i2}`), `화면 순서 원문1 > 답 > 원문2 (${ids.slice(-3).join(' ')})`);
 ok(!$('placed-note')?.hidden, '위에 들어간 답 알림');
 await until(() => $(`m${sseq}`)?.querySelector('.steps-done'), '«완료됨» 표시');
+// 모듈 화면 조각(v0.54.0 · 마스터 #2098): 꺼진 모듈 조각은 404 · 재시작 없이 설치하면 단추가 생기고 제거하면 사라진다
+{
+  const g = async (p) => (await fetch(new URL(p, base))).status;
+  ok((await g('/modules/face/')) === 404 && (await g('/modules/face/face.js')) === 404 && (await g('/modules/face/face.css')) === 404, '꺼진 face: /modules/face/ · face.js · face.css 404');
+  ok((await (await fetch(new URL('/modules/', base))).json()).modules.length === 0, '/modules/ 비어 있음');
+  ok((await g('/face.js')) === 404, '옛 /face.js 길 없음');
+  const fth = await newThread(ctx, 'face 설치 스레드', null, ['alpha', 'beta']);
+  await w.__openThread(fth);
+  await until(() => w.__S.detail?.thread?.id === fth, 'face 설치 스레드 열림');
+  ok((await ctx.master('POST', '/api/modules/face/install')).status === 200, '설치 API');
+  await until(() => $('t-face') && !$('t-face').hidden, '재시작 없이 설치 → «대면 모드» 단추');
+  ok($('t-face').textContent === '대면 모드' && !!$('face') && !!w.document.querySelector('link[data-module="face"]') && w.bsModules.mounted().includes('face'), '설치 → 머리 단추(모듈 사전 글자) · 세 열 조각 · css 붙음');
+  ok((await g('/modules/face/face.js')) === 200, '설치 → /modules/face/face.js 200');
+  $('t-face').click();
+  await until(() => $('face') && !$('face').hidden && $('messages').hidden, '설치한 face 로 대면 켬');
+  ok($('recipients').textContent.includes('새 지시'), '대면 켬 → 받는 이 칸을 모듈이 쥠');
+  ok((await ctx.master('POST', '/api/modules/face/uninstall')).status === 200, '제거 API');
+  await until(() => !$('t-face') && !$('face') && !$('messages').hidden, '제거 → 단추·세 열 사라지고 보통 목록');
+  ok(!w.document.querySelector('link[data-module]') && w.bsModules.mounted().length === 0, '제거 → css 떨어짐');
+  await until(() => $('recipients').querySelector('input[data-agent]'), '제거 → 받는 이 칩 돌아옴');
+  ok((await g('/modules/face/face.js')) === 404, '제거 → face.js 다시 404');
+  ok((await ctx.master('POST', '/api/modules/face/install')).status === 200, '다시 설치');
+  await until(() => $('t-face') && !$('t-face').hidden && !$('face').hidden, '다시 설치 → 스크립트를 다시 안 읽고 단추·세 열(이 스레드는 대면) 돌아옴');
+  ok(true, '다시 설치 → 단추·세 열 돌아옴');
+}
 console.log('errors:', errors);
 if (errors.length) throw new Error('화면 오류');
 console.log('core 화면 스모크 통과');

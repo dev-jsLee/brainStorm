@@ -1,0 +1,30 @@
+<!-- 대면 모드 모듈(face) 화면 조각 — v0.54.0 에 public/index.html 에서 옮김(마스터 #2098).
+     <template data-slot="…"> 하나가 core index.html 의 같은 이름 자리(.mod-slot[data-slot])에 붙는다 -->
+<template data-slot="convo-head">
+<button type="button" id="t-face" class="small head-link" aria-pressed="false" data-i18n="html.convo.face" hidden>대면 모드</button>
+</template>
+<template data-slot="convo-main">
+<div id="face" class="face" data-tab="doc" hidden>
+  <div id="face-tabs" class="face-tabs" role="tablist" aria-label="대면 보기" data-i18n-attr="aria-label:html.face.view">
+    <button type="button" role="tab" id="face-tab-doc" data-tab="doc" data-i18n="html.face.agreement">합의문</button>
+    <button type="button" role="tab" id="face-tab-left" data-tab="left" data-i18n="html.face.drafter">초안 쪽</button>
+    <button type="button" role="tab" id="face-tab-right" data-tab="right" data-i18n="html.face.reviewer">검토 쪽</button>
+  </div>
+  <section id="face-left" class="face-col face-side" aria-labelledby="face-left-h">
+    <h3 id="face-left-h" data-i18n="html.face.drafter">초안 쪽</h3>
+    <div id="face-left-list" role="log" aria-live="polite"></div>
+  </section>
+  <section id="face-center" class="face-col face-mid" aria-label="합의문" data-i18n-attr="aria-label:html.face.agreement">
+    <div id="face-orders"></div>
+    <div class="face-doc-box">
+      <div id="face-doc-h" class="face-doc-h" data-i18n="html.face.agreement">합의문</div>
+      <div id="face-doc"></div>
+    </div>
+    <div id="face-cards"></div>
+  </section>
+  <section id="face-right" class="face-col face-side" aria-labelledby="face-right-h">
+    <h3 id="face-right-h" data-i18n="html.face.reviewer">검토 쪽</h3>
+    <div id="face-right-list" role="log" aria-live="polite"></div>
+  </section>
+</div>
+</template>

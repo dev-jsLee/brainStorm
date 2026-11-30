@@ -9,7 +9,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { buildPrompt } from '../adapter/openclaw-channel/src/mapping.js';
 import { migrate, SCHEMA_VERSION } from '../src/db.js';
-import { applyTurn, diffLines, parseFaceAnswer, replaceIssueLines, type LineOrigin } from '../src/face.js';
+import { applyTurn, diffLines, parseFaceAnswer, replaceIssueLines, type LineOrigin } from '../src/modules/face/rules.js';
 import { FACE_RULE, type ClaimFace, type Message } from '../src/protocol.js';
 import { newThread, post, setup, type Ctx } from './helpers.js';
 

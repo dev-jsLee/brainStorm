@@ -27,5 +27,5 @@ export const questionsCore: CorePart = {
     fastify.post<Q>('/api/questions/:id/close', { preHandler: auth }, async (req) => qs.closeQuestion(req.principal!, req.params.id, (req.body ?? {}) as B));
     fastify.post<Q>('/api/questions/:id/reopen', { preHandler: auth }, async (req) => qs.reopenQuestion(req.principal!, req.params.id));
   },
-  ui: { scripts: ['questions.js'] },
+  // 화면은 public/questions.js(core)
 };

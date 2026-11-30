@@ -64,6 +64,8 @@ w.addEventListener('error', (e) => errors.push('error: ' + e.message));
 // 브라우저는 runs.js → app.js 순서로 같은 전역에서 읽는다. eval 은 const 를 나눠 갖지 않으므로 한 덩어리로
 // 언어(마스터 #823): 사전은 서버가 내고, 이 시험은 한국어 화면을 본다(jsdom 의 브라우저 언어는 en-US)
 w.localStorage.setItem('bs.lang', process.env.BS_UI_LANG || 'ko');
+// 모듈 화면 스크립트(/modules/<id>/*.js · v0.54.0)는 브라우저에선 <script src> — jsdom(outside-only)은 여기서 받아 따로 읽는다
+w.BS_LOAD_SCRIPT = async (src) => w.eval(await (await w.fetch(src)).text());
 const i18nDict = await (await fetch(new URL('/i18n-dict.js', base))).text();
 w.eval(
   i18nDict +
@@ -75,8 +77,6 @@ w.eval(
     fs.readFileSync(new URL('../public/admin.js', import.meta.url), 'utf8') +
     '\n' +
     fs.readFileSync(new URL('../public/claims.js', import.meta.url), 'utf8') +
-    '\n' +
-    fs.readFileSync(new URL('../public/face.js', import.meta.url), 'utf8') +
     '\n' +
     fs.readFileSync(new URL('../public/questions.js', import.meta.url), 'utf8') +
     '\n' +
@@ -524,6 +524,23 @@ ok($('app-view').classList.contains('mode-page') && w.document.querySelector('.m
   ok(kids.join() === 'menu,sidebar,nav-foot', `#nav = 메뉴 · 대화 목록 · 바닥 (${kids})`);
   ok($('app-view').firstElementChild === nav && $('menu-btn').getAttribute('aria-controls') === 'nav' && $('rail-btn').getAttribute('aria-controls') === 'nav', '격자 첫 칸이 #nav · ☰·접기 단추가 #nav 를 가리킴');
   ok(!$('lang-select') || $('nav-foot').contains($('lang-select')), '언어 고르기는 사이드바 맨 아래(#nav-foot)');
+  // 서버 판 표시(마스터 #2269): 사이드바 맨 아래 «vX.Y.Z» · 누르면 서버·화면 캐시 · 판이 바뀌면 점 + «새로 고침 필요» · 접으면 점만
+  {
+    const pkgV = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+    const vb = $('ver-badge');
+    ok(!!vb && $('nav-foot').contains(vb) && !vb.hidden && vb.querySelector('.ver-txt').textContent === `v${pkgV}`, `판 표시 #ver-badge 가 사이드바 맨 아래 «v${pkgV}»`);
+    ok(!vb.classList.contains('stale') && vb.querySelector('.ver-dot').hidden && vb.title.includes(`서버 v${pkgV}`) && vb.title.includes('화면 캐시'), '판 같음: 점 없음 · 제목에 서버 판·화면 캐시');
+    vb.click();
+    ok(vb.getAttribute('aria-expanded') === 'true' && vb.querySelector('.ver-more').textContent.includes(`서버 v${pkgV}`) && vb.querySelector('.ver-more').textContent.includes('화면 캐시'), '누르면 서버 판·화면 캐시 판이 펼쳐짐');
+    vb.click();
+    ok(vb.getAttribute('aria-expanded') === 'false' && vb.querySelector('.ver-more').hidden, '다시 누르면 접힘');
+    w.__noteServerVersion({ server_version: '9.9.9', server_commit: 'abc1234' });
+    ok(vb.classList.contains('stale') && !vb.querySelector('.ver-dot').hidden && vb.querySelector('.ver-txt').textContent === `v${pkgV} · 새로 고침 필요` && vb.title.includes('v9.9.9 (abc1234)'), '서버 판이 바뀌면 점 + «새로 고침 필요» · 제목에 새 서버 판');
+    w.__noteServerVersion({ server_version: pkgV, server_commit: null });
+    ok(!vb.classList.contains('stale') && vb.querySelector('.ver-dot').hidden, '판이 다시 같으면 점 사라짐');
+    const css0 = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+    ok(/body\.rail-collapsed \.ver-badge:not\(\.stale\)\s*\{\s*display:\s*none/.test(css0) && /body\.rail-collapsed \.ver-badge \.ver-txt/.test(css0), '접힌 사이드바: 판이 같으면 숨김 · 다르면 점만');
+  }
   const css = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
   ok(!/\.mode-page #sidebar[^{]*\{[^}]*display:\s*none/.test(css) && /\.work\.mode-page[^{]*\{[^}]*"nav page"/.test(css), '페이지 화면 격자 «nav page» — 대화 목록을 숨기지 않음');
   ok(/body\.rail-collapsed #sidebar\s*\{\s*display:\s*none/.test(css), '접으면(rail-collapsed) 대화 목록 숨김');
@@ -1483,6 +1500,39 @@ $('body').value = '';
   w.location.hash = forkId;
   await until(() => w.__S.detail?.thread.id === forkId && !$('t-merge').hidden, 5000, 'back to fork');
   ok($('t-merge').disabled && $('t-path').textContent.includes('상위로 합침 1번'), '합친 뒤 하위 스레드: 버튼 꺼짐 · 경로 줄에 합침 기록');
+}
+
+// ── 모듈 절(마스터 #2098): 카드(이름·설명·판·상태) · 제거 확인창 «데이터는 남음» → 다시 띄우지 않고 꺼짐 · 다시 설치 ──
+{
+  w.document.querySelector('.menu-item[data-menu="modules"]').click();
+  const card = (id) => w.document.querySelector(`#md-list [data-module="${id}"]`);
+  await until(() => !$('modules-page').hidden && $$('#md-list .md-card').length === 4, 5000, 'modules page');
+  {
+    const pkgV = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+    await until(() => $('md-server').textContent.includes(`v${pkgV}`), 5000, 'md-server');
+    ok(/^서버 판 v\d+\.\d+\.\d+ · 빌드 \S+ · DB 판 \d+$/.test($('md-server').textContent), `관리 화면 «모듈»: 서버 판 한 줄 (${$('md-server').textContent})`);
+  }
+  const fc = card('face');
+  ok(fc.querySelector('h3').textContent === '대면 모드' && /^v\d+\.\d+\.\d+$/.test(fc.querySelector('.md-ver').textContent) && fc.querySelector('.md-state').textContent === '설치됨' && fc.querySelector('.md-desc').textContent.length > 10 && fc.querySelector('.md-toggle').textContent === '제거', '모듈 카드: 이름·판·«설치됨»·설명·«제거»');
+  card('merge').querySelector('.md-toggle').click();
+  await until(() => !$('confirm').hidden, 3000, 'uninstall confirm');
+  ok($('confirm-text').textContent.includes('데이터는 남습니다'), '제거 확인창: «데이터는 남습니다»');
+  $('confirm-ok').click();
+  await until(() => card('merge')?.querySelector('.md-state').textContent === '설치 안 됨' && !w.__S.modules.has('merge'), 5000, 'merge uninstalled');
+  ok((await M('POST', `/api/threads/x/merge`, {})).error === 'module_off' && card('merge').querySelector('.md-toggle').textContent === '설치', '제거 → 다시 띄우지 않고 경로 404 · 단추 «설치»');
+  card('merge').querySelector('.md-toggle').click();
+  await until(() => card('merge')?.querySelector('.md-state').textContent === '설치됨' && w.__S.modules.has('merge'), 5000, 'merge reinstalled');
+  ok(true, '설치 → 카드 «설치됨» · 화면 모듈 집합에 다시 들어감');
+  // 화면 조각까지(v0.54.0): face 제거 → 머리 단추·세 열·css 를 떼고 조각 길 404 · 다시 설치 → 다시 붙음(새로 고침 없음)
+  ok(!!$('t-face') && !!w.document.querySelector('link[data-module="face"]'), '전부 켬: 대면 조각(단추·css) 붙어 있음');
+  card('face').querySelector('.md-toggle').click();
+  await until(() => !$('confirm').hidden, 3000, 'face uninstall confirm');
+  $('confirm-ok').click();
+  await until(() => !$('t-face') && !$('face') && !w.document.querySelector('link[data-module="face"]'), 5000, 'face ui removed');
+  ok((await fetch(base + '/modules/face/face.js')).status === 404, 'face 제거 → 단추·세 열·css 떼어짐 · /modules/face/face.js 404');
+  card('face').querySelector('.md-toggle').click();
+  await until(() => !!$('t-face') && !!$('face') && w.bsModules.mounted().includes('face'), 5000, 'face ui back');
+  ok(true, 'face 다시 설치 → 조각 다시 붙음');
 }
 
 const bad = errors;

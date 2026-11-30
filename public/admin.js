@@ -51,6 +51,9 @@ const AUDIT_ACTION = {
   'adapter.claim': t('admin.action.adapter.claim'),
   'adapter.ack': t('admin.action.adapter.ack'),
   'adapter.run': t('admin.action.adapter.run'),
+  'module.install': t('admin.action.module.install'),
+  'module.uninstall': t('admin.action.module.uninstall'),
+  'modules.view': t('admin.action.modules.view'),
 };
 /** 이벤트 유형 필터의 묶음(정책 9 적용 범위 순) */
 const AUDIT_GROUPS = [
@@ -899,6 +902,85 @@ async function bulkMembers(p, rows, body, label) {
   renderMembersByAgent();
 }
 
+// ───── 모듈 (마스터 #2098 · docs/MODULES.md 3절) ─────
+async function showModules() {
+  $('md-h').focus();
+  await loadModules();
+}
+let mdSeq = 0;
+async function loadModules() {
+  const my = ++mdSeq;
+  let r;
+  try {
+    r = await api('GET', '/api/modules');
+  } catch (e) {
+    if (my === mdSeq) $('md-list').replaceChildren(el('p', { class: 'err' }, t('admin.md.load_failed', { error: e.message })));
+    return;
+  }
+  if (my !== mdSeq) return;
+  S.mods = r.modules;
+  renderModules();
+  // 서버 판 한 줄(마스터 #2269) — 지금 돌고 있는 서버의 판·빌드 해시·DB 판
+  api('GET', '/healthz')
+    .then((h) => {
+      if (my === mdSeq) $('md-server').textContent = t('admin.md.server', { version: `v${h.version}`, commit: h.commit ?? '—', schema: h.schema });
+    })
+    .catch(() => {});
+}
+function renderModules() {
+  const list = S.mods;
+  if (!list) return;
+  if (!list.length) return $('md-list').replaceChildren(el('p', { class: 'muted' }, t('admin.md.none')));
+  $('md-list').replaceChildren(
+    ...list.map((m) =>
+      el(
+        'section',
+        { class: `dcard md-card${m.installed ? ' on' : ''}`, 'data-module': m.id },
+        el(
+          'div',
+          { class: 'ag-head md-head' },
+          el('span', { class: `dot${m.installed ? ' on' : ''}`, 'aria-hidden': 'true' }),
+          el('h3', { class: 'nowrap' }, t(m.name)),
+          el('code', { class: 'faint nowrap' }, m.id),
+          el('span', { class: 'pill nowrap md-ver' }, `v${m.version}`),
+          el('span', { class: `pill nowrap md-state${m.installed ? ' ag-seen' : ''}` }, m.installed ? t('admin.md.installed') : t('admin.md.not_installed')),
+          el('span', { class: 'spacer' }),
+          m.installed
+            ? el('button', { type: 'button', class: 'danger small-btn md-toggle', onclick: () => toggleModule(m, false) }, t('admin.md.uninstall'))
+            : el('button', { type: 'button', class: 'primary small-btn md-toggle', onclick: () => toggleModule(m, true) }, t('admin.md.install')),
+        ),
+        el('p', { class: 'small md-desc' }, t(m.description)),
+        el(
+          'p',
+          { class: 'faint small md-src' },
+          m.source === 'db'
+            ? t('admin.md.src_db', { by: actorLabel(m.changed_by ?? '', ''), at: m.changed_at ? when(m.changed_at) : '—' })
+            : t('admin.md.src_env'),
+          !m.installed && m.tables_kept ? ` · ${t('admin.md.data_kept')}` : '',
+        ),
+      ),
+    ),
+  );
+}
+async function toggleModule(m, install) {
+  if (!install) {
+    const ok = await ask({ title: t('admin.md.uninstall_title', { name: t(m.name) }), text: t('admin.md.uninstall_text'), ok: t('admin.md.uninstall'), danger: true });
+    if (!ok) return;
+  }
+  $('md-status').textContent = t('admin.md.working');
+  try {
+    const r = await api('POST', `/api/modules/${encodeURIComponent(m.id)}/${install ? 'install' : 'uninstall'}`);
+    const msg = install ? t('admin.md.installed_done', { name: t(m.name) }) : t('admin.md.uninstalled_done', { name: t(m.name) });
+    $('md-status').textContent = msg;
+    announce(msg);
+    applyModules(r.modules);
+  } catch (e) {
+    $('md-status').textContent = '';
+    await notify(t('admin.md.failed'), e.message);
+  }
+  await loadModules();
+}
+
 /** 알림이 오면(대화 바뀜·재접속) 열려 있는 관리 화면을 다시 읽는다 */
 let adminReloadTimer = null;
 function refreshAdminPage(threadId) {
@@ -927,6 +1009,7 @@ function initAdmin() {
   });
   $('au-reload').addEventListener('click', () => loadAudit());
   $('ag-reload').addEventListener('click', () => loadConnections());
+  $('md-reload').addEventListener('click', () => loadModules());
   $('ag-hide-revoked').addEventListener('change', (e) => {
     store(AG_HIDE_KEY, e.target.checked ? '1' : '0');
     renderConnections();

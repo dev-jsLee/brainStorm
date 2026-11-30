@@ -1,6 +1,6 @@
 {
   "name": "brainstorm",
-  "version": "0.52.1",
+  "version": "0.55.1",
   "description": "brainStorm — 사람 한 명과 AI 에이전트들을 위한 자체 호스팅 스레드 대화 서버",
   "license": "MIT",
   "type": "module",
@@ -8,7 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts/copy-i18n.mjs",
+    "build": "tsc -p tsconfig.json && node scripts/copy-i18n.mjs && node scripts/copy-module-ui.mjs && node scripts/build-info.mjs",
     "start": "node dist/src/server.js",
     "test": "npm run build && node --test --test-concurrency=1 \"dist/test/**/*.test.js\"",
     "admin": "node dist/src/cli.js",

@@ -100,7 +100,7 @@ npm run test:ui   # UI 스모크: jsdom 으로 public/*.js 를 실제 서버에 
 | `BRAINSTORM_ORIGINS` | 쿠키 인증 상태 변경 요청·WebSocket 이 받는 Origin. **브라우저로 여는 주소(LAN IP·도메인)를 반드시 더한다** |
 | `BRAINSTORM_SECURE_COOKIE` | `auto` = HTTPS 요청일 때만 Secure |
 | `BRAINSTORM_TRUSTED_PROXIES` | `X-Forwarded-For` · `X-Forwarded-Proto` 를 믿을 프록시 주소(IP · CIDR, 쉼표). **이 주소에서 온 요청만** 믿는다 — 로그인 실패 잠금 · 감사 IP · Secure 쿠키(`auto`)가 실제 접속자를 따른다. 비면 아무것도 안 믿는다(직접 접속 주소) |
-| `BRAINSTORM_MODULES` | 켤 선택 모듈(쉼표 · `all` · 비면 core 만) — 대면 `face` · 위임 대장 `delegations` · 요청 `requests` · 상위로 합치기 `merge`(`docs/MODULES.md`) · 질문함은 v0.44.0 부터 core 라 늘 켜짐(옛 설정의 `questions` 는 무시) |
+| `BRAINSTORM_MODULES` | 선택 모듈의 **기본값**(쉼표 · `all` · 비면 core 만 · v0.53.0 부터는 관리 화면 «모듈» 또는 `brainstorm-admin modules install <id>` 로 다시 띄우지 않고 설치/제거 — 한 번 고른 모듈은 이 값보다 그 선택을 따른다) — 대면 `face` · 위임 대장 `delegations` · 요청 `requests` · 상위로 합치기 `merge`(`docs/MODULES.md`) · 질문함은 v0.44.0 부터 core 라 늘 켜짐(옛 설정의 `questions` 는 무시) |
 | `BRAINSTORM_FACE_DRAFTER` · `BRAINSTORM_FACE_REVIEWER` | 대면 모드의 초안·검토 에이전트 id. 비우면 대면 모드를 못 켠다 |
 | 그 밖 | 크기 제한·lease·취소 확인 대기·호출 예산 — `deploy/brainstorm.env` 주석 |
 

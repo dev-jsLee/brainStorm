@@ -338,7 +338,9 @@ export type WsNotice =
   | { t: 'delivery'; thread_id: string }
   | { t: 'delegation'; id: string; status: DelegationStatus }
   | { t: 'face'; thread_id: string; round_id: string; state: FaceState }
-  | { t: 'question'; id: string; thread_id: string; status: QuestionStatus };
+  | { t: 'question'; id: string; thread_id: string; status: QuestionStatus }
+  /** 모듈 설치/제거(마스터 #2098) — 화면은 /api/me 를 다시 받아 단추를 다시 그린다 */
+  | { t: 'modules'; modules: string[] };
 
 /** 어댑터 claim 응답의 세션 부분. 어댑터는 seen_seq 뒤의 맥락만 새로 넘기면 된다. */
 export interface ClaimSession {

@@ -10,8 +10,9 @@ import type { Config } from './config.js';
 import { openDb, type DB } from './db.js';
 import { clientBundle, has, languages, normLang, t } from './i18n.js';
 import { mountMcp } from './mcp.js';
-import { migrateModule, mountModules, type BrainstormModule } from './modules.js';
+import { migrateModule, ModuleHost, ModuleOff, ModuleUnknown, readModuleUi, type BrainstormModule } from './modules.js';
 import { questionsCore } from './questions/index.js';
+import { SERVER_COMMIT, SERVER_VERSION } from './version.js';
 import { ANON_ACTOR, ApiError, Store, type NoticeEvent, type Principal } from './store.js';
 
 const COOKIE = 'bs_session';
@@ -34,7 +35,6 @@ const STATIC: Record<string, string> = {
   '/runs.js': 'runs.js',
   '/admin.js': 'admin.js',
   '/claims.js': 'claims.js',
-  '/face.js': 'face.js',
   '/questions.js': 'questions.js',
   '/style.css': 'style.css',
   '/fonts.css': 'fonts.css',
@@ -56,6 +56,8 @@ export interface App {
   store: Store;
   db: DB;
   cfg: Config;
+  /** 살아 있는 모듈 집합 — 설치/제거(마스터 #2098) */
+  modules: ModuleHost;
   /** 설정된 모든 주소에 바인드 */
   listen(): Promise<string[]>;
   close(): Promise<void>;
@@ -64,6 +66,8 @@ export interface App {
 export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?: BrainstormModule[] } = {}): Promise<App> {
   const db = openDb(cfg.dbPath);
   const store = new Store(db, cfg);
+  // 모듈 설치 상태(마이그레이션 23 · 마스터 #2098): 행이 정답 · 없으면 env BRAINSTORM_MODULES
+  const host = new ModuleHost(db, store, cfg.modules, opts.registry);
 
   // 한 Fastify 핸들러를 여러 http.Server 에 건다 (127.0.0.1 + LAN 주소 등)
   let handler: http.RequestListener | null = null;
@@ -106,6 +110,8 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
   // 오류 안내는 요청 언어로(마스터 #823): 화면은 X-BS-Lang 머리로 자기 언어를 알린다 · 없으면 서버 언어
   const reqLang = (req: FastifyRequest) => normLang(req.headers['x-bs-lang']) ?? store.lang();
   fastify.setErrorHandler((err: any, req, reply) => {
+    if (err instanceof ModuleOff) return reply.code(404).send({ error: 'module_off', module: err.module });
+    if (err instanceof ModuleUnknown) return reply.code(404).send({ error: 'unknown_module', module: err.module });
     if (err instanceof ApiError) {
       const lang = reqLang(req);
       // 키를 준 오류는 그 키로 · 문구 없이 코드만 준 오류는 `err.<code>` 가 사전에 있으면 그것으로 · 나머지는 원문 그대로
@@ -187,12 +193,42 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
     return reply.send(i18nBundle);
   });
 
-  // 켠 모듈 이름 전부(아직 core 안에 있는 것도) — 화면이 버튼을 고를 때 본다(/api/me.modules)
-  const modules = cfg.modules;
+
+  // 모듈 화면 조각(v0.54.0 · 마스터 #2098 · docs/MODULES.md «모듈 만드는 법»): 설치된 모듈 것만 낸다 — 꺼지면 404 module_off.
+  //   GET /modules/ → {modules:[매니페스트]}(설치된 것 · REGISTRY 순서) · GET /modules/<id>/ → 매니페스트 · GET /modules/<id>/<파일> → ui 폴더의 그 파일(목록 밖 404)
+  //   늘 다시 확인(no-cache) — 설치/제거가 다시 띄우지 않고 먹어야 하고, 서비스 워커도 이 길은 네트워크 우선이다
+  const modUi = new Map<string, NonNullable<ReturnType<typeof readModuleUi>>>();
+  for (const m of host.registry) {
+    const u = readModuleUi(m);
+    if (u) modUi.set(m.id, u);
+  }
+  const modFileCache = new Map<string, Buffer>();
+  fastify.get('/modules/', async (_req, reply) => {
+    reply.header('Cache-Control', 'no-cache');
+    return { modules: host.enabled().filter((id) => modUi.has(id)).map((id) => modUi.get(id)!.manifest) };
+  });
+  fastify.get<{ Params: { id: string } }>('/modules/:id/', async (req, reply) => {
+    const u = modUi.get(req.params.id);
+    if (!u) throw new ApiError(404, 'not_found');
+    if (!host.isOn(req.params.id)) throw new ModuleOff(req.params.id);
+    reply.header('Cache-Control', 'no-cache');
+    return u.manifest;
+  });
+  fastify.get<{ Params: { id: string; file: string } }>('/modules/:id/:file', async (req, reply) => {
+    const u = modUi.get(req.params.id);
+    const p = u?.files.get(req.params.file);
+    if (!u || !p) throw new ApiError(404, 'not_found');
+    if (!host.isOn(req.params.id)) throw new ModuleOff(req.params.id);
+    let buf = modFileCache.get(p);
+    if (!buf) modFileCache.set(p, (buf = fs.readFileSync(p)));
+    reply.header('Content-Type', MIME[path.extname(p)] ?? 'application/octet-stream');
+    reply.header('Cache-Control', 'no-cache');
+    return reply.send(buf);
+  });
 
   fastify.get('/healthz', async () => {
     db.prepare('SELECT 1').get();
-    return { ok: true, schema: db.pragma('user_version', { simple: true }), server_seq: store.serverSeq() };
+    return { ok: true, version: SERVER_VERSION, commit: SERVER_COMMIT, schema: db.pragma('user_version', { simple: true }), server_seq: store.serverSeq() };
   });
 
   // ── 인증 ──
@@ -245,7 +281,11 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
     on_call_only: cfg.onCallOnly,
     lang: store.lang(),
     langs: languages(),
-    modules,
+    // 지금 켜진 선택 모듈 — 화면이 버튼을 고를 때 본다(설치/제거하면 WS 'modules' 뒤 다시 받는다)
+    modules: host.enabled(),
+    // 지금 돌고 있는 서버 판(마스터 #2269) — 화면이 처음 받은 판과 다시 연결 때 받은 판이 다르면 «새로 고침 필요»
+    server_version: SERVER_VERSION,
+    server_commit: SERVER_COMMIT,
   }));
   // 언어(마스터만 · #823): 화면 언어를 고르면 서버 언어도 같이 — 에이전트 규약·서버 안내가 따른다
   fastify.put<{ Body: { lang?: unknown } }>('/api/settings/lang', { preHandler: auth }, async (req) => store.setLang(req.principal!, req.body?.lang));
@@ -348,9 +388,43 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
   migrateModule(db, questionsCore);
   questionsCore.attach?.(store);
   questionsCore.routes?.(fastify, { db, cfg, store, auth });
-  mountModules(fastify, { db, cfg, store, auth }, cfg.modules, opts.registry);
-  // MCP 문(마스터 #1865) — 에이전트 토큰으로 brainStorm 도구를 부른다 · 도구 목록은 켜진 모듈을 따른다(src/mcp.ts)
-  mountMcp(fastify, store, auth, cfg.modules);
+  // 모듈 경로는 늘 붙고 꺼져 있으면 404 module_off(마스터 #2098) — 설치/제거가 다시 띄우지 않고 바로 먹는다
+  host.mount(fastify, { db, cfg, store, auth });
+  host.onChange((ids) => store.emit({ notice: { t: 'modules', modules: ids }, threadId: null }));
+  // 모듈 관리(마스터만 · 감사 module.install / module.uninstall): 매니페스트 + 설치 여부 · 제거해도 데이터는 남는다
+  fastify.get('/api/modules', { preHandler: auth }, async (req) => {
+    store.requireMaster(req.principal!, 'modules.view');
+    return { modules: host.list() };
+  });
+  for (const op of ['install', 'uninstall'] as const)
+    fastify.post<{ Params: { id: string } }>(`/api/modules/:id/${op}`, { preHandler: auth }, async (req) => {
+      const pr = req.principal!;
+      const id = req.params.id;
+      store.requireMaster(pr, `module.${op}`, { target_type: 'module', target_id: id });
+      const was = host.isOn(id);
+      const r = host.set(id, op === 'install', pr.actor?.id ?? pr.participant.id);
+      store.audit({
+        actor: store.actorOf(pr),
+        action: `module.${op}`,
+        result: r.changed ? 'ok' : 'noop',
+        target_type: 'module',
+        target_id: id,
+        before: { installed: was },
+        after: { installed: r.module.installed, version: r.module.version },
+      });
+      return { ok: true, changed: r.changed, module: r.module, modules: host.enabled() };
+    });
+  // 관리 CLI(modules install|uninstall)가 DB 행을 바꾸면 몇 초 안에 따른다
+  const moduleSync = setInterval(() => {
+    try {
+      host.sync();
+    } catch (e) {
+      fastify.log.error({ err: { message: (e as Error).message } }, 'module sync');
+    }
+  }, 5000);
+  moduleSync.unref?.();
+  // MCP 문(마스터 #1865) — 에이전트 토큰으로 brainStorm 도구를 부른다 · 도구 목록은 지금 켜진 모듈을 따른다(src/mcp.ts)
+  mountMcp(fastify, store, auth, () => host.enabled());
   fastify.get<P>('/api/threads/:id/runs', { preHandler: auth }, async (req) => ({ runs: store.listRuns(req.principal!, req.params.id) }));
   fastify.get<P>('/api/threads/:id/deliveries', { preHandler: auth }, async (req) => ({
     deliveries: store.listDeliveries(req.principal!, req.params.id),
@@ -539,6 +613,7 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
     store,
     db,
     cfg,
+    modules: host,
     async listen() {
       const addrs: string[] = [];
       for (let i = 0; i < cfg.listen.length; i++) {
@@ -563,6 +638,7 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
       return addrs;
     },
     async close() {
+      clearInterval(moduleSync);
       clearInterval(revalidate);
       clearInterval(sweeper);
       for (const c of conns) c.ws.terminate();

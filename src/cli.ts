@@ -8,6 +8,7 @@ import { backup, restore } from './backup.js';
 import { loadConfig } from './config.js';
 import { generatePassphrase } from './crypto.js';
 import { openDb } from './db.js';
+import { installRows, migrateModule, REGISTRY, wantedModules, writeInstall } from './modules.js';
 import { CLI_ACTOR, Store, type Principal } from './store.js';
 
 const USAGE = `brainstorm-admin <명령>
@@ -39,6 +40,10 @@ const USAGE = `brainstorm-admin <명령>
   request-pair list                              에이전트 간 요청 허용 짝(방향 있음 · 마스터 #352)
   request-pair add --from ID --to ID             from 이 to 에게 «요청→»을 바로 낼 수 있게 한다
   request-pair remove --from ID --to ID          (더하기·빼기는 작업자 cli:root 로 감사에 남는다)
+
+  modules list                                   선택 모듈 — 판·설치 여부·정한 곳(db|env) (마스터 #2098)
+  modules install <id>                           설치(표 마이그레이션 포함) · 돌고 있는 서버는 5초 안에 따른다
+  modules uninstall <id>                         제거 — 데이터는 남는다 (둘 다 작업자 cli:root 로 감사에 남는다)
 
   audit list [--limit N] [--action 유형|접두.*] [--actor ID] [--result ok|requested|noop|denied|failed]
         감사 기록을 최근 것부터 (이 조회도 작업자 cli:root 로 감사에 남는다)
@@ -192,6 +197,27 @@ async function main() {
           out(new RequestStore(store).setRequestPair(masterPrincipal(), need(flag(args, '--from'), '--from'), need(flag(args, '--to'), '--to'), sub === 'add'));
         else throw new Error(USAGE);
         break;
+      case 'modules': {
+        const rows = installRows(db);
+        if (sub === 'list') {
+          const want = new Set(wantedModules(db, cfg.modules));
+          out(REGISTRY.map((m) => ({ id: m.id, version: m.manifest.version, installed: want.has(m.id), source: rows.has(m.id) ? 'db' : 'env' })));
+          break;
+        }
+        if (sub !== 'install' && sub !== 'uninstall') throw new Error(USAGE);
+        const id = need(rest[0], '<id>');
+        const m = REGISTRY.find((x) => x.id === id);
+        if (!m) throw new Error(`모르는 모듈 ${id} — 아는 것: ${REGISTRY.map((x) => x.id).join(', ')}`);
+        const was = new Set(wantedModules(db, cfg.modules)).has(m.id);
+        const on = sub === 'install';
+        db.transaction(() => {
+          if (on) migrateModule(db, m);
+          writeInstall(db, m.id, on, CLI_ACTOR.id);
+        })();
+        store.audit({ actor: CLI_ACTOR, action: `module.${sub}`, result: was === on ? 'noop' : 'ok', target_type: 'module', target_id: m.id, before: { installed: was }, after: { installed: on, version: m.manifest.version } });
+        out({ id: m.id, installed: on, changed: was !== on, note: '돌고 있는 서버는 5초 안에 따른다' });
+        break;
+      }
       case 'thread':
         if (sub !== 'list') throw new Error(USAGE);
         out(store.listThreads(masterPrincipal()).map((t) => ({ id: t.id, title: t.title, parent: t.parent_thread_id, paused: t.invoke_paused })));

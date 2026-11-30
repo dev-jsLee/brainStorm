@@ -50,23 +50,27 @@ for (const title of titles) {
 const f1 = await ctx.master('POST', `/api/threads/${roomId}/fork`, { from_seq: 3, title: '방에서 갈라진 스레드', client_key: key() });
 if (f1.json?.thread) await ctx.master('POST', `/api/threads/${f1.json.thread.id}/fork`, { from_seq: (await ctx.master('GET', `/api/threads/${f1.json.thread.id}/messages?tail=1&limit=1`)).json.messages?.at(-1)?.seq ?? 3, title: '재분기', client_key: key() });
 
+// 대면 모듈(face)을 설치해 둔다 — 키 낮은 창에서 모듈 머리 단추(.mod-slot)도 ⋯ 시트로 접히는지 본다(마스터 #2139)
+const fi = await ctx.master('POST', '/api/modules/face/install', {});
+if (fi.status !== 200 && fi.status !== 201) throw new Error('face install ' + fi.status + JSON.stringify(fi.json));
 const browser = await launch();
 const u = new URL(ctx.base);
 const [cn, cv] = ctx.cookie.split('=');
 const results = [];
 const problems = [];
 
-async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, aux = false, name }) {
+async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, aux = false, navW = 0, sheet = false, name }) {
   const bctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, deviceScaleFactor: 1 });
   await bctx.addCookies([{ name: cn, value: cv, domain: u.hostname, path: '/' }]);
   await bctx.addInitScript(
-    ([c, a]) => {
+    ([c, a, nw]) => {
       localStorage.setItem('bs.lang', 'ko');
+      if (nw) localStorage.setItem('bs.nav-w', String(nw));
       if (c !== null) localStorage.setItem('bs.rail', c ? 'collapsed' : 'open');
       localStorage.setItem('bs.aux-open', a ? '1' : '0');
       localStorage.setItem('bs.aux-tab', 'runs');
     },
-    [collapsed, aux],
+    [collapsed, aux, navW],
   );
   const page = await bctx.newPage();
   const errs = [];
@@ -87,6 +91,10 @@ async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, a
     await page.evaluate(() => { const m = document.getElementById('messages'); m.scrollTop = Math.max(0, m.scrollHeight - m.clientHeight - 900); m.dispatchEvent(new Event('scroll')); });
   }
   await page.waitForTimeout(400);
+  if (sheet) {
+    await page.click('#t-more-btn');
+    await page.waitForTimeout(200);
+  }
   const info = await page.evaluate(() => {
     const vis = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
     const rect = (e) => { if (!vis(e)) return null; const r = e.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right), b: Math.round(r.bottom) }; };
@@ -115,6 +123,16 @@ async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, a
       tagList: rect($('#tag-list')),
       menuItem: rect($('.menu-item[data-menu="runs"]')),
       label: rect($('.menu-item[data-menu="runs"] .mi-label')),
+      // 키 낮은 창(마스터 #2139): 고정 영역 높이 · 머리 단추 접힘 · ⋯ 시트
+      top: rect($('.top')),
+      head: rect($('.convo-head')),
+      composer: rect($('#composer')),
+      tMore: rect($('#t-more-btn')),
+      headBtns: [...document.querySelectorAll('.title-row .head-link, #t-menu, #aux-btn, .title-row .mod-slot > *')].filter(vis).map((e) => e.id || e.className),
+      faceBtn: !!$('#t-face'),
+      sheetItems: vis($('#t-sheet')) ? [...document.querySelectorAll('#t-sheet button')].map((b) => b.textContent.trim()) : null,
+      tagRows: (() => { const tp = $('#tag-pick'); return vis(tp) ? Math.round(tp.getBoundingClientRect().height) : 0; })(),
+      logout: rect($('.menu-item.menu-logout')),
     };
   });
   const file = `${name}.png`;
@@ -136,7 +154,7 @@ async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, a
       if (side) p.push('접힘인데 대화 목록이 보임');
       if (info.label && info.label.w > 2) p.push('접힘인데 메뉴 글자가 보임');
     } else {
-      if (nav.w < 260 || nav.w > 284) p.push(`펼친 nav 폭 ${nav.w}(264~280 기대)`);
+      if (navW ? Math.abs(nav.w - navW) > 1 : nav.w < 260 || nav.w > 284) p.push(`펼친 nav 폭 ${nav.w}(${navW || '264~280'} 기대)`);
       if (!listShown) p.push('펼쳤는데 대화 목록이 안 보임');
       if (side && info.menu && info.menu.b > side.y + 1) p.push('메뉴가 대화 목록 위에 있지 않음');
     }
@@ -162,6 +180,25 @@ async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, a
   if (mode.startsWith('tag/') && (info.search || info.threadsSec || !info.tagList)) p.push('태그 방: 검색·스레드 절 숨김 · 태그 절 보임 기대');
   if (info.lang && nav && (info.lang.r > nav.r + 1)) p.push('언어 고르기가 nav 밖으로 나감');
   if (info.toBottom && info.messages && (info.toBottom.r > info.messages.r || info.toBottom.x < info.messages.x || info.toBottom.b > info.messages.b)) p.push('가장 아래로 단추가 대화 칸 밖');
+  // 키 낮은 창(마스터 #2139 · 761+ × ≤860): 앱 머리는 사이드바 폭 띠 · 대화 머리는 한 줄 44px · 머리 단추는 ⋯ 로 · 작성 칸 ≤ 170px · 글 목록이 창 높이의 60% 이상
+  const compact = w > 760 && h <= 860;
+  if ((mode === 'convo' || mode === 'thread') && !drawer) {
+    if (compact) {
+      if (!info.top || info.top.h > 44 || (nav && Math.abs(info.top.w - nav.w) > 1)) p.push(`키 낮은 창: 앱 머리 띠 ${JSON.stringify(info.top)}(사이드바 폭 · 44px 기대)`);
+      if (!info.head || info.head.h > 46 || info.head.y > 1) p.push(`키 낮은 창: 대화 머리가 맨 위 한 줄이 아님 ${JSON.stringify(info.head)}`);
+      if (!info.tMore) p.push('키 낮은 창: ⋯ 단추가 안 보임');
+      if (info.headBtns.length) p.push(`키 낮은 창: 머리 단추가 접히지 않음 ${info.headBtns.join(',')}`);
+      if (!info.composer || info.composer.h > 170) p.push(`키 낮은 창: 작성 칸 ${info.composer?.h}px(≤170 기대)`);
+      if (info.tagRows > 34) p.push(`키 낮은 창: 태그가 한 줄이 아님(${info.tagRows}px)`);
+      const floor = h < 500 ? 0.5 : 0.6; // 가로 폰(390)은 고정 영역 몫이 커서 절반
+      if (!info.messages || info.messages.h < h * floor) p.push(`키 낮은 창: 글 목록 ${info.messages?.h}px(창 ${h}의 ${floor * 100}% 미만)`);
+      if (!info.logout || (nav && info.logout.r > nav.r + 1)) p.push('키 낮은 창: 메뉴에 로그아웃이 없음');
+      if (sheet && !(info.sheetItems?.length && (!info.faceBtn || info.sheetItems.some((x) => /대면/.test(x))))) p.push(`키 낮은 창: ⋯ 시트에 모듈 단추가 없음 ${JSON.stringify(info.sheetItems)}`);
+    } else if (w > 760) {
+      if (info.top && info.top.h !== 56) p.push(`넓은 창인데 앱 머리 ${info.top.h}px(56 그대로 기대)`);
+      if (info.tMore) p.push('넓은 창인데 ⋯ 단추가 보임');
+    }
+  }
   results.push({ name, w, h, collapsed, mode, scheme, drawer, info, problems: p });
   if (p.length) problems.push(`${name}: ${p.join(' · ')}`);
   await bctx.close();
@@ -189,6 +226,15 @@ await shot({ w: 900, h: 900, collapsed: null, mode: 'runs', scheme: 'dark', draw
 await shot({ w: 1440, h: 900, collapsed: false, mode: 'convo', aux: true, name: '1440-convo-open-aux' });
 await shot({ w: 1440, h: 620, collapsed: false, mode: 'convo', name: '1440x620-convo-open-short' });
 await shot({ w: 1100, h: 900, collapsed: false, mode: 'audit', name: '1100-audit-open' });
+// 키 낮은 창(마스터 #2139): 정사각에 가까운 창 · 노트북 · 761–999 · 가로 폰
+await shot({ w: 1065, h: 793, collapsed: false, navW: 200, mode: 'thread', name: '1065x793-thread-open-min' });
+await shot({ w: 1065, h: 793, collapsed: false, navW: 200, mode: 'thread', sheet: true, scheme: 'dark', name: '1065x793-thread-sheet-dark' });
+await shot({ w: 1065, h: 793, collapsed: true, mode: 'convo', name: '1065x793-convo-collapsed' });
+await shot({ w: 1366, h: 768, collapsed: false, mode: 'convo', name: '1366x768-convo-open' });
+await shot({ w: 900, h: 700, collapsed: null, mode: 'thread', name: '900x700-thread-closed' });
+await shot({ w: 900, h: 700, collapsed: null, mode: 'thread', drawer: true, name: '900x700-thread-drawer' });
+await shot({ w: 1065, h: 793, collapsed: false, mode: 'runs', name: '1065x793-runs-open' });
+await shot({ w: 844, h: 390, collapsed: null, mode: 'thread', name: '844x390-thread-closed' });
 
 await browser.close();
 if (SHOTS) fs.writeFileSync(path.join(SHOTS, 'layout.json'), JSON.stringify(results, null, 1));

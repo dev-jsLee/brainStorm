@@ -3,20 +3,12 @@
 // 도구는 REST 와 같은 Store 메서드를 같은 Principal 로 부른다(권한·감사·모듈 꺼짐이 REST 와 같다). 도구 목록은 켜진 모듈을 따른다.
 // 방 정하기: 어댑터가 넣어 주던 BRAINSTORM_THREAD_ID 대신 서버가 «이 에이전트가 지금 돌고 있는 실행»에서 찾는다 —
 //   어댑터가 X-Brainstorm-Run 머리로 실행 id 를 주면 그 실행 · 안 주면 도는 실행이 하나일 때 그 방(+원인 글의 주 태그) · 없거나 여럿이면 thread_id 를 받아야 한다.
-import fs from 'node:fs';
 import type { FastifyInstance, FastifyReply, FastifyRequest, preHandlerHookHandler } from 'fastify';
 import { ApiError, type Principal, type Row, type Store } from './store.js';
+import { SERVER_VERSION } from './version.js';
 
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
-const SERVER = { name: 'brainstorm', title: 'brainStorm', version: pkgVersion() };
-
-function pkgVersion(): string {
-  try {
-    return JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version ?? '0';
-  } catch {
-    return '0';
-  }
-}
+const SERVER = { name: 'brainstorm', title: 'brainStorm', version: SERVER_VERSION };
 
 const INSTRUCTIONS = `brainStorm — 사람 한 명(마스터)과 AI 에이전트들의 대화 서버.
 질문함 도구(ask_question)가 보이면: 마스터에게 물어야 할 결정은 답 본문에 선택지를 늘어놓지 말고 ask_question 으로 올린 뒤 그 턴을 끝낸다.
@@ -168,9 +160,13 @@ type RpcId = string | number | null;
 const ok = (id: RpcId, result: unknown) => ({ jsonrpc: '2.0', id, result });
 const err = (id: RpcId, code: number, message: string, data?: unknown) => ({ jsonrpc: '2.0', id, error: { code, message, ...(data ? { data } : {}) } });
 
-export function mountMcp(fastify: FastifyInstance, store: Store, auth: preHandlerHookHandler, modules: readonly string[]) {
+export function mountMcp(fastify: FastifyInstance, store: Store, auth: preHandlerHookHandler, modules: () => readonly string[]) {
   const all = tools(store);
-  const on = () => all.filter((t) => !t.module || modules.includes(t.module));
+  // 부를 때마다 지금 켜진 모듈을 본다(설치/제거 · 마스터 #2098)
+  const on = () => {
+    const live = modules();
+    return all.filter((t) => !t.module || live.includes(t.module));
+  };
 
   function handle(pr: Principal, msg: Json, runId: string | null): object | null {
     const id = (msg.id ?? null) as RpcId;

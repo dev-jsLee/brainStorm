@@ -1,0 +1,51 @@
+/* 대면 모드 모듈(face) 화면 규칙 — v0.54.0 에 public/style.css 에서 옮김(마스터 #2098). 설치돼 있을 때만 /modules/face/face.css 로 붙는다 */
+#t-face[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-700); }
+/* ───── 대면 모드(마스터 #581 · face.js): 왼쪽 초안 쪽 · 가운데 합의문·카드 · 오른쪽 검토 쪽. ≤760px 은 탭 ───── */
+.face { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr); gap: 24px; padding: 12px 28px; overflow: hidden; }
+.face-tabs { display: none; }
+.face-col { min-height: 0; overflow-y: auto; }
+.face-side h3 { margin: 4px 0 8px; padding-bottom: 10px; font-size: 19px; position: sticky; top: 0; background: var(--bg); border-bottom: 1px solid var(--line); z-index: 1; }
+#face-left-h { color: var(--tone-0); } #face-right-h { color: var(--tone-1); }
+.face-msg { border: none; border-bottom: 1px solid var(--line); border-radius: 0; padding: 10px 0 12px; margin-bottom: 0; background: none; }
+.face-msg-head { color: var(--muted); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-family: var(--mono); font-size: 11.5px; }
+.face-msg-head b { font-family: var(--font-body); font-size: 13px; color: var(--fg); }
+.face-msg .body { overflow-wrap: anywhere; font-size: 14px; line-height: 1.65; margin-top: 3px; }
+.face-order { border-left: 1px solid var(--fg); padding: 2px 12px; margin-bottom: 10px; color: var(--muted); white-space: pre-wrap; font-size: 13.5px; }
+.face-doc-box { border: 1px solid var(--line); border-radius: 4px; background: transparent; margin-bottom: 14px; box-shadow: var(--shadow-sm); }
+.face-doc-h { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-family: var(--font-head); font-size: 22px; font-weight: 600; }
+.face-doc-h .pill { font-family: var(--font-body); font-weight: 400; }
+#face-doc { padding: 10px 16px 12px; }
+.face-lines { margin: 0; padding-left: 1.8em; font-size: 14.5px; line-height: 1.8; }
+.face-lines li { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1px 4px; border-radius: 2px; }
+.face-lines li.changed { text-decoration: underline wavy var(--accent); text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.face-lines li.issue { text-decoration: underline wavy var(--accent); text-underline-offset: 4px; text-decoration-thickness: 1px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.face-lines .flag { margin-left: 8px; color: var(--accent-700); font-size: 12px; white-space: nowrap; display: inline-block; text-decoration: none; }
+.face-card { border: 1px solid var(--line); border-radius: 4px; padding: 12px 16px; margin-bottom: 12px; background: transparent; }
+.face-card h4 { margin: 0 0 8px; font-size: 21px; font-family: var(--font-head); font-weight: 600; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.face-card .row { display: flex; gap: 8px; margin-top: 8px; }
+.face-card input[type=text] { width: 100%; box-sizing: border-box; }
+.face-issue { border-color: var(--accent); }
+.face-issue h4 { color: var(--accent-700); }
+.face-issue.decided { border-color: var(--line); opacity: .85; }
+.face-question { border-color: var(--tone-1); }
+.face-stopped { border-color: var(--danger); }
+.face-verdict.approved { border-color: var(--ok); }
+.face-running { display: flex; gap: 8px; align-items: center; justify-content: space-between; border-color: var(--accent); color: var(--accent-700); }
+.face-versions { margin: 0; padding-left: 1.4em; }
+.face-versions li { margin-bottom: 8px; }
+.face-v { margin: 4px 0 6px; padding: 7px 10px; background: color-mix(in srgb, var(--surface) 70%, transparent); border: 1px solid var(--line-soft); border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.face-own-row { display: flex; gap: 8px; align-items: flex-start; }
+.face-own { flex: 1; }
+.face-st-agreed, .face-st-approved { color: var(--ok); }
+.face-st-stopped, .face-st-rejected { color: var(--danger); }
+.face-st-question, .face-st-limit { color: var(--warn); }
+@media (max-width: 760px) {
+  .face { grid-template-columns: minmax(0, 1fr); padding: 0 16px 8px; grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
+  .face-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--line); margin: 0 -16px; }
+  .face-tabs button { flex: 1; border: none; border-bottom: 2px solid transparent; border-radius: 0; min-height: 46px; color: var(--muted); font-size: 14px; }
+  .face-tabs button[aria-selected=true] { color: var(--accent-700); border-bottom-color: var(--accent); font-weight: 600; background: none; }
+  .face .face-col { display: none; }
+  .face[data-tab=doc] #face-center, .face[data-tab=left] #face-left, .face[data-tab=right] #face-right { display: block; }
+  .face-own-row { flex-direction: column; align-items: stretch; }
+  .face-card button { min-height: 40px; }
+}
