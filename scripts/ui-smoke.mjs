@@ -15,7 +15,7 @@ import WS from 'ws';
 import { setup, MASTER_PASS } from '../dist/test/helpers.js';
 
 const ACK_MS = 900; // 시험용 무응답 제한(운영 기본 30초)
-const ctx = await setup({ cancelAckMs: ACK_MS, faceDrafter: 'alpha', faceReviewer: 'beta', modules: ['face', 'delegations', 'requests', 'merge', 'schedule', 'guestreq', 'notice'], customModules: ['guestreq', 'notice'], moduleEnv: { BRAINSTORM_SCHEDULE_TICK_MS: 'off' } });
+const ctx = await setup({ cancelAckMs: ACK_MS, faceDrafter: 'alpha', faceReviewer: 'beta', modules: ['face', 'delegations', 'requests', 'merge', 'schedule', 'oauth', 'guestreq', 'notice'], customModules: ['guestreq', 'notice'], moduleEnv: { BRAINSTORM_SCHEDULE_TICK_MS: 'off' } });
 const base = ctx.base;
 const errors = [];
 const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8').replace(/<script[^>]*><\/script>/, '');
@@ -1645,9 +1645,9 @@ $('body').value = '';
 {
   w.document.querySelector('.menu-item[data-menu="modules"]').click();
   const card = (id) => w.document.querySelector(`#md-list [data-module="${id}"]`);
-  await until(() => !$('modules-page').hidden && $$('#md-list .md-card').length === 5, 5000, 'modules page');
+  await until(() => !$('modules-page').hidden && $$('#md-list .md-card').length === 6, 5000, 'modules page');
   // 공식 / 커스텀 탭(마스터 #3032): 공식 넷 · 커스텀 탭엔 guestreq(공개 칩 · 자기 사전 이름) — 탭 수 배지 1
-  ok($('md-tab-official').getAttribute('aria-selected') === 'true' && !card('guestreq') && $('md-custom-n').textContent === '2', '모듈: 공식 탭 기본 — 공식 다섯만 · 커스텀 수 배지 2');
+  ok($('md-tab-official').getAttribute('aria-selected') === 'true' && !card('guestreq') && $('md-custom-n').textContent === '2', '모듈: 공식 탭 기본 — 공식 여섯만 · 커스텀 수 배지 2');
   $('md-tab-custom').click();
   await until(() => !!card('guestreq'), 3000, 'custom tab');
   ok(card('guestreq').querySelector('h3').textContent === '손님 요청함' && card('guestreq').querySelector('.md-vis').textContent === '공개' && card('notice')?.querySelector('h3').textContent === '공지' && $$('#md-list .md-card').length === 2, '커스텀 탭: guestreq·notice 카드 · «공개» 칩 · 이름은 모듈 사전(labels)');

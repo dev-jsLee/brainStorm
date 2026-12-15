@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
 import type { Config } from './config.js';
+import type { PassLimiter } from './passlimit.js';
 import type { DB } from './db.js';
 import type { Store } from './store.js';
 import { faceModule } from './modules/face/index.js';
@@ -11,10 +12,11 @@ import { delegationsModule } from './modules/delegations/index.js';
 import { requestsModule } from './modules/requests/index.js';
 import { mergeModule } from './modules/merge/index.js';
 import { scheduleModule } from './modules/schedule/index.js';
+import { oauthModule } from './modules/oauth/index.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** 공식 모듈 이름(src/modules/<id>/). docs/MODULES.md */
-export const KNOWN_MODULES = ['face', 'delegations', 'requests', 'merge', 'schedule'] as const;
+export const KNOWN_MODULES = ['face', 'delegations', 'requests', 'merge', 'schedule', 'oauth'] as const;
 /** core 로 편입된 옛 모듈 이름 — 설정에 남아 있어도 받아 주고 무시한다(questions: v0.44.0 · 마스터 #1873) */
 export const FOLDED_INTO_CORE = ['questions'] as const;
 /** 모듈 id — 공식(KNOWN_MODULES) 또는 커스텀(src/custom/<id>/ 폴더 이름) */
@@ -27,6 +29,8 @@ export interface ModuleCtx {
   store: Store;
   /** 로그인 확인 preHandler — 모듈 경로도 core 와 같은 문을 지난다 */
   auth: preHandlerHookHandler;
+  /** 패스프레이즈 실패 잠금 — 웹 로그인과 한 계수기(src/passlimit.ts · 마스터 #3111). oauth 동의 화면이 같은 것을 쓴다 */
+  passLimit: PassLimiter;
 }
 
 export interface ModuleMigration {
@@ -122,7 +126,7 @@ export function readModuleUi(m: BrainstormModule): { manifest: ModuleUiManifest;
 }
 
 /** 공식 모듈 — 순서대로 붙는다 */
-export const REGISTRY: BrainstormModule[] = [faceModule, delegationsModule, requestsModule, mergeModule, scheduleModule];
+export const REGISTRY: BrainstormModule[] = [faceModule, delegationsModule, requestsModule, mergeModule, scheduleModule, oauthModule];
 
 /** 커스텀 모듈 폴더(마스터 #3032) — 빌드 뒤엔 dist/src/custom/ */
 export const CUSTOM_DIR = fileURLToPath(new URL('./custom/', import.meta.url));

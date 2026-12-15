@@ -1534,6 +1534,8 @@
   "mod.schedule.desc": "Wakes an agent at set times (daily · weekdays · chosen days · every N minutes) by posting a recurring task to a thread. The woken agent does the work.",
   "mod.merge.name": "Merge sub-threads",
   "mod.merge.desc": "Move a sub-thread's messages into the parent conversation as one bundle and archive the sub-thread.",
+  "mod.oauth.name": "Claude connector (OAuth)",
+  "mod.oauth.desc": "Lets a claude.ai custom connector (e.g. Claude Duet) connect to /mcp via OAuth — once the master approves on the consent page it acts as agent \"duet\" with tools to list rooms and read, search and post messages. It opens an OAuth endpoint to the internet, so it is off by default.",
   "app.ver_title": "Server {server} · screen cache {sw}",
   "app.ver_stale_title": "Reload needed — this screen is {client} · server is {server} · screen cache {sw}. Click to reload",
   "app.ver_reload": "Reload needed",

@@ -9,13 +9,15 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { isLoopback, type Config } from './config.js';
 import { openDb, type DB } from './db.js';
 import { clientBundle, has, languages, normLang, t } from './i18n.js';
-import { mountMcp } from './mcp.js';
+import { mcpOnly, mountMcp } from './mcp.js';
+import { resourceMetadataUrl } from './modules/oauth/index.js';
+import { PassLimiter } from './passlimit.js';
 import { migrateModule, ModuleHost, ModuleOff, ModuleUnknown, readModuleUi, visibleRegistry, type BrainstormModule } from './modules.js';
 import { questionsCore } from './questions/index.js';
 import { SERVER_COMMIT, SERVER_VERSION } from './version.js';
-import { ANON_ACTOR, ApiError, Store, type NoticeEvent, type Principal } from './store.js';
+import { ANON_ACTOR, ApiError, SESSION_COOKIE, Store, type NoticeEvent, type Principal } from './store.js';
 
-const COOKIE = 'bs_session';
+const COOKIE = SESSION_COOKIE;
 // 기준 경로(마스터 #2900) 밖·`/alice` 꼭 그 주소를 맡는 안쪽 길 — rewriteUrl 이 바꿔 넣는다(밖에서 이 이름으로 와도 접두가 없으면 OUTSIDE 로 간다)
 const OUTSIDE = '/__bs_outside__';
 const TO_BASE = '/__bs_to_base__';
@@ -117,10 +119,14 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
       reply.header('Content-Security-Policy', "default-src 'none'; img-src 'self'; sandbox");
       return payload;
     }
+    // OAuth 동의 화면(모듈 oauth · src/modules/oauth/routes.ts): 양식 제출 뒤 redirect_uri(claude.ai 등)로 돌려보낼 수 있게 그 출처 하나를 form-action 에 더한다
+    const formTo = reply.getHeader('X-Form-Action');
+    if (formTo) reply.removeHeader('X-Form-Action');
+    const formAction = `form-action 'self'${typeof formTo === 'string' && /^https?:\/\/[A-Za-z0-9.:-]+$/.test(formTo) ? ` ${formTo}` : ''}`;
     reply.header(
       'Content-Security-Policy',
       `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' ${wsOrigins.join(' ')}; ` +
-        `object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
+        `object-src 'none'; base-uri 'none'; frame-ancestors 'none'; ${formAction}`,
     );
     return payload;
   });
@@ -189,12 +195,16 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
     if (!o || !cfg.origins.includes(o)) throw new ApiError(403, 'bad_origin');
   }
 
-  const auth = async (req: FastifyRequest) => {
+  /** 인증 · `allowMcp` 가 아니면 범위 `mcp` 토큰(OAuth 발급 · 마스터 #3111)을 403 으로 막는다 — 그 토큰은 /mcp 에서만 쓴다 */
+  const authWith = (allowMcp: boolean) => async (req: FastifyRequest) => {
     const p = authenticate(req);
     if (!p) throw new ApiError(401, 'unauthenticated');
+    if (!allowMcp && mcpOnly(p)) store.deny(p, new ApiError(403, 'mcp_scope_only', 'this token is for /mcp only'), { action: 'auth.token', target_type: 'credential', target_id: p.credentialId ?? null });
     if (p.via === 'cookie' && req.method !== 'GET' && req.method !== 'HEAD') checkOrigin(req);
     req.principal = p;
   };
+  const auth = authWith(false);
+  const authMcp = authWith(true);
 
   // ── 기준 경로 안쪽 길(마스터 #2900) ──
   if (BASE) {
@@ -299,28 +309,26 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
   });
 
   // ── 인증 ──
-  const failures = new Map<string, { n: number; until: number }>();
+  // 패스프레이즈 실패 잠금 — OAuth 동의 화면과 같은 계수기(src/passlimit.ts · 마스터 #3111)
+  const passLimit = new PassLimiter();
   fastify.post('/api/auth/login', async (req, reply) => {
     checkOrigin(req);
     const ip = req.ip;
-    const f = failures.get(ip);
     // 로그인 거절은 감사에 남긴다(작업자 anonymous · 묶음). 패스프레이즈는 어디에도 안 남는다
     const loginDenied = (reason: string) =>
       store.audit({ actor: ANON_ACTOR, action: 'auth.login', target_type: 'participant', target_id: store.getMaster()?.id ?? null, result: 'denied', reason, after: { ip }, group: true });
-    if (f && f.n >= 10 && f.until > Date.now()) {
+    if (passLimit.locked(ip)) {
       loginDenied('too_many_attempts');
       throw new ApiError(429, 'too_many_attempts');
     }
     const body = (req.body ?? {}) as { passphrase?: unknown };
     const res = typeof body.passphrase === 'string' ? store.login(body.passphrase) : null;
     if (!res) {
-      const cur = f && f.until > Date.now() ? f : { n: 0, until: Date.now() + 10 * 60_000 };
-      cur.n++;
-      failures.set(ip, cur);
+      passLimit.fail(ip);
       loginDenied('bad_passphrase');
       throw new ApiError(401, 'bad_passphrase');
     }
-    failures.delete(ip);
+    passLimit.reset(ip);
     store.audit({ actor: { id: res.participant.id, kind: 'master' }, action: 'auth.login', target_type: 'participant', target_id: res.participant.id, result: 'ok', after: { ip } });
     reply.setCookie(COOKIE, res.sessionToken, {
       httpOnly: true,
@@ -480,9 +488,9 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
   // 질문함은 core(마스터 #1873) — 설정과 무관하게 늘 붙는다(장부는 옛 모듈 이름 'questions' 그대로라 옛 DB 도 다시 안 만든다)
   migrateModule(db, questionsCore);
   questionsCore.attach?.(store);
-  questionsCore.routes?.(fastify, { db, cfg, store, auth });
+  questionsCore.routes?.(fastify, { db, cfg, store, auth, passLimit });
   // 모듈 경로는 늘 붙고 꺼져 있으면 404 module_off(마스터 #2098) — 설치/제거가 다시 띄우지 않고 바로 먹는다
-  host.mount(fastify, { db, cfg, store, auth });
+  host.mount(fastify, { db, cfg, store, auth, passLimit });
   host.onChange((ids) => store.emit({ notice: { t: 'modules', modules: ids }, threadId: null }));
   // 모듈 관리(마스터만 · 감사 module.install / module.uninstall): 매니페스트 + 설치 여부 · 제거해도 데이터는 남는다
   fastify.get('/api/modules', { preHandler: auth }, async (req) => {
@@ -517,7 +525,8 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
   }, 5000);
   moduleSync.unref?.();
   // MCP 문(마스터 #1865) — 에이전트 토큰으로 brainStorm 도구를 부른다 · 도구 목록은 지금 켜진 모듈을 따른다(src/mcp.ts)
-  mountMcp(fastify, store, auth, () => host.enabled());
+  // MCP OAuth(모듈 oauth · docs/OAUTH.md) — 켜져 있을 때만 /mcp 의 401 이 메타데이터 주소를 알리고 OAuth 토큰을 받는다(mountMcp 가 modules() 로 본다)
+  mountMcp(fastify, store, authMcp, () => host.enabled(), (req) => resourceMetadataUrl(cfg, req));
   fastify.get<P>('/api/threads/:id/runs', { preHandler: auth }, async (req) => ({ runs: store.listRuns(req.principal!, req.params.id) }));
   fastify.get<P>('/api/threads/:id/deliveries', { preHandler: auth }, async (req) => ({
     deliveries: store.listDeliveries(req.principal!, req.params.id),
@@ -653,6 +662,11 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
       if (authz) {
         const m = /^Bearer\s+(\S+)$/i.exec(authz);
         principal = store.authenticateToken(m ? m[1] : '', 'ws');
+        // 범위 mcp 토큰(OAuth)은 /mcp 만(마스터 #3111)
+        if (principal && mcpOnly(principal)) {
+          store.audit({ actor: { id: principal.participant.id, kind: 'agent' }, action: 'auth.token', target_type: 'credential', target_id: principal.credentialId ?? null, result: 'denied', reason: 'mcp_scope_only', after: { via: 'ws' }, group: true });
+          return reject(403, 'Forbidden');
+        }
         // 토큰 연결도 Origin 을 보냈다면 허용 목록이어야 한다
         if (origin && !cfg.origins.includes(origin)) return reject(403, 'Forbidden');
       } else {

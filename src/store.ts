@@ -102,6 +102,8 @@ export interface AuditActor {
 export const CLI_ACTOR: AuditActor = { id: 'cli:root', kind: 'cli' };
 export const SERVER_ACTOR: AuditActor = { id: 'server', kind: 'server' };
 export const ANON_ACTOR: AuditActor = { id: 'anonymous', kind: 'anonymous' };
+/** 마스터 웹 세션 쿠키 이름 — app.ts 와 모듈(oauth 동의 화면)이 같이 읽는다 */
+export const SESSION_COOKIE = 'bs_session';
 
 export interface AuditInput {
   actor: AuditActor;
@@ -697,8 +699,11 @@ export class Store {
 
   // ───────────────────────── 참여자 · 자격 증명 ─────────────────────────
 
-  /** 참여자 등록(관리 CLI). 에이전트는 메인 채팅방 멤버가 된다 — 그 권한 부여도 감사 after 에 남는다 */
-  createParticipant(id: string, kind: ParticipantKind, name: string, isMaster = false, by: AuditActor = CLI_ACTOR): Participant {
+  /**
+   * 참여자 등록(관리 CLI). 에이전트는 메인 채팅방 멤버가 된다 — 그 권한 부여도 감사 after 에 남는다.
+   * `joinRoom: false` 면 방에 넣지 않는다 — OAuth 로 만드는 `duet` 만 쓴다(방 권한은 마스터가 따로 준다 · 마스터 #3111)
+   */
+  createParticipant(id: string, kind: ParticipantKind, name: string, isMaster = false, by: AuditActor = CLI_ACTOR, opts: { joinRoom?: boolean } = {}): Participant {
     if (!/^[a-z0-9_-]{1,64}$/.test(id)) throw new ApiError(400, 'bad_id', 'id: a-z 0-9 _ - 만, 64자 이하', undefined, { key: 'err.bad_id' });
     if (isMaster && kind !== 'human') throw new ApiError(400, 'bad_request', 'master must be human');
     let roomId: string | null = null;
@@ -706,7 +711,7 @@ export class Store {
       this.db
         .prepare('INSERT INTO participants(id, kind, name, is_master, created_at) VALUES (?,?,?,?,?)')
         .run(id, kind, name, isMaster ? 1 : 0, now());
-      if (!isMaster && kind === 'agent') {
+      if (!isMaster && kind === 'agent' && opts.joinRoom !== false) {
         // 새 에이전트는 메인 채팅방 멤버로 (마스터 결정 3: 모든 에이전트가 방 멤버). 다른 스레드는 마스터가 고른다
         const room = this.roomRow();
         if (room) {
@@ -1615,6 +1620,39 @@ export class Store {
       )
       .all(threadId) as Row[];
     return this.withAttachments(rows.map(toMessage));
+  }
+
+  /**
+   * 글 찾기(MCP search_messages · 마스터 #3056): 본문에 q 가 들어 있는 글 — 읽을 수 있는 방만(마스터 = 전부 · read_all 토큰 = 지운 방 빼고 전부 · 나머지 = can_read 멤버인 방).
+   * thread_id 를 주면 그 방만(읽기 권한 검사는 listMessages 와 같다 — 거절은 감사에). 최신 글부터 limit 개(1~100 · 기본 20). 대소문자는 SQLite LIKE 대로(ASCII 만 무시)
+   */
+  searchMessages(pr: Principal, input: { q?: unknown; thread_id?: unknown; limit?: unknown }): { messages: Message[]; has_more: boolean } {
+    const q = reqString(input.q, 'q', 200).trim();
+    if (!q) throw new ApiError(400, 'bad_request', 'q is blank');
+    const lim = Math.min(Math.max(1, optInt(input.limit, 'limit') ?? 20), 100);
+    const like = `%${q.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+    let rows: Row[];
+    if (typeof input.thread_id === 'string' && input.thread_id) {
+      this.requireRead(pr, input.thread_id, 'thread.read', true);
+      rows = this.db
+        .prepare("SELECT * FROM messages WHERE thread_id = ? AND body LIKE ? ESCAPE '\\' ORDER BY seq DESC LIMIT ?")
+        .all(input.thread_id, like, lim + 1) as Row[];
+    } else if (pr.participant.is_master) {
+      rows = this.db.prepare("SELECT * FROM messages WHERE body LIKE ? ESCAPE '\\' ORDER BY seq DESC LIMIT ?").all(like, lim + 1) as Row[];
+    } else if (this.readAll(pr)) {
+      rows = this.db
+        .prepare("SELECT m.* FROM messages m JOIN threads t ON t.id = m.thread_id WHERE t.deleted_at IS NULL AND m.body LIKE ? ESCAPE '\\' ORDER BY m.seq DESC LIMIT ?")
+        .all(like, lim + 1) as Row[];
+    } else {
+      rows = this.db
+        .prepare(
+          `SELECT m.* FROM messages m JOIN threads t ON t.id = m.thread_id
+           JOIN thread_members tm ON tm.thread_id = m.thread_id AND tm.participant_id = ? AND tm.can_read = 1
+           WHERE t.deleted_at IS NULL AND m.body LIKE ? ESCAPE '\\' ORDER BY m.seq DESC LIMIT ?`,
+        )
+        .all(pr.participant.id, like, lim + 1) as Row[];
+    }
+    return { messages: this.withAttachments(rows.slice(0, lim).map(toMessage)), has_more: rows.length > lim };
   }
 
   postMessage(

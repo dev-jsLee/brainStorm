@@ -100,7 +100,7 @@ npm run test:ui   # UI 스모크: jsdom 으로 public/*.js 를 실제 서버에 
 | `BRAINSTORM_ORIGINS` | 쿠키 인증 상태 변경 요청·WebSocket 이 받는 Origin. **브라우저로 여는 주소(LAN IP·도메인)를 반드시 더한다** |
 | `BRAINSTORM_SECURE_COOKIE` | `auto` = HTTPS 요청일 때만 Secure |
 | `BRAINSTORM_TRUSTED_PROXIES` | `X-Forwarded-For` · `X-Forwarded-Proto` 를 믿을 프록시 주소(IP · CIDR, 쉼표). **이 주소에서 온 요청만** 믿는다 — 로그인 실패 잠금 · 감사 IP · Secure 쿠키(`auto`)가 실제 접속자를 따른다. 비면 아무것도 안 믿는다(직접 접속 주소) |
-| `BRAINSTORM_MODULES` | 선택 모듈의 **기본값**(쉼표 · `all` · 비면 core 만 · v0.53.0 부터는 관리 화면 «모듈» 또는 `brainstorm-admin modules install <id>` 로 다시 띄우지 않고 설치/제거 — 한 번 고른 모듈은 이 값보다 그 선택을 따른다) — 대면 `face` · 위임 대장 `delegations` · 요청 `requests` · 상위로 합치기 `merge` · 스케쥴 `schedule`(정한 시각에 에이전트를 깨움 · 타이머 주기 `BRAINSTORM_SCHEDULE_TICK_MS` 기본 30000)(`docs/MODULES.md`) · 질문함은 v0.44.0 부터 core 라 늘 켜짐(옛 설정의 `questions` 는 무시) · `all` 에 커스텀 모듈은 안 들어간다 |
+| `BRAINSTORM_MODULES` | 선택 모듈의 **기본값**(쉼표 · `all` · 비면 core 만 · v0.53.0 부터는 관리 화면 «모듈» 또는 `brainstorm-admin modules install <id>` 로 다시 띄우지 않고 설치/제거 — 한 번 고른 모듈은 이 값보다 그 선택을 따른다) — 대면 `face` · 위임 대장 `delegations` · 요청 `requests` · 상위로 합치기 `merge` · 스케쥴 `schedule`(정한 시각에 에이전트를 깨움 · 타이머 주기 `BRAINSTORM_SCHEDULE_TICK_MS` 기본 30000) · Claude 커넥터 `oauth`(claude.ai 맞춤 커넥터가 OAuth 로 `/mcp` 에 붙음 · 인터넷에 OAuth 길을 여는 것이라 켤 때 `docs/OAUTH.md` 를 먼저 본다)(`docs/MODULES.md`) · 질문함은 v0.44.0 부터 core 라 늘 켜짐(옛 설정의 `questions` 는 무시) · `all` 에 커스텀 모듈은 안 들어간다 |
 | `BRAINSTORM_CUSTOM_MODULES` | 이 인스턴스가 존재를 허용한 **커스텀 모듈**(`src/custom/<id>/` · 쉼표 · 비면 커스텀은 목록·관리 화면에 안 보인다 · `docs/MODULES.md` 8절) — 커스텀 모듈은 특정 배포를 위해 만든 것이라 기본은 꺼져 보이지도 않는다 |
 | `BRAINSTORM_FACE_DRAFTER` · `BRAINSTORM_FACE_REVIEWER` | 대면 모드의 초안·검토 에이전트 id. 비우면 대면 모드를 못 켠다 |
 | 그 밖 | 크기 제한·lease·취소 확인 대기·호출 예산 — `deploy/brainstorm.env` 주석 |
@@ -149,6 +149,7 @@ brainstorm-restore /var/lib/brainstorm/backups/brainstorm-….tar.gz
 | `ask_question` | 질문함에 질문지를 올린다(1~4문항 · 문항당 2~4안 · `recommended`) — `questions` |
 | `close_question` | 내가 올린 질문을 내린다(대화 글로 답함 = `answer` + `by_msg_seq` · 대체됨 · 필요 없음 · 문항별 `item`) — `questions` |
 | `list_questions` | 내 질문과 답(`status` open·closed·all · `thread_id` · `id`) — `questions` |
+| `list_threads` · `read_thread` · `search_messages` · `post_message` | 방 목록 · 글 읽기 · 찾기 · 쓰기 — **OAuth 로 낸 토큰(범위 `mcp`)에만** 보인다 — `oauth`(`docs/OAUTH.md`) |
 
 도구 목록은 켜진 모듈을 따른다(질문함이 꺼지면 비어 있다). **방 정하기**: `thread_id` 를 주면 그 방 · 안 주면 서버가 «이 에이전트가 지금 돌고 있는 실행»에서 방과 원인 글의 주 태그를 찾는다(머리 `X-Brainstorm-Run` 이 있으면 그 실행 하나 · 없으면 도는 실행이 한 방일 때만) — 못 정하면 오류 `thread_required`.
 아래 Claude 어댑터는 이것을 턴마다 알아서 붙인다. 어댑터 없이 붙일 때:

@@ -1534,6 +1534,8 @@
   "mod.schedule.desc": "정한 시각(매일·평일·요일·N분마다)에 스레드에 정기 일감 글을 올려 에이전트를 깨웁니다. 일은 깨어난 에이전트가 합니다.",
   "mod.merge.name": "하위 스레드 합치기",
   "mod.merge.desc": "하위 스레드의 글을 바로 위 대화에 묶음 글 하나로 옮기고 하위 스레드는 보관합니다.",
+  "mod.oauth.name": "Claude 커넥터(OAuth)",
+  "mod.oauth.desc": "claude.ai 맞춤 커넥터(Claude Duet 등)가 OAuth 로 /mcp 에 붙게 합니다 — 마스터가 동의 화면에서 허용하면 에이전트 «duet» 으로 방 목록·글 읽기·찾기·쓰기 도구를 씁니다. 인터넷에 OAuth 길을 여는 기능이라 기본은 꺼져 있습니다.",
   "app.ver_title": "서버 {server} · 화면 캐시 {sw}",
   "app.ver_stale_title": "새로 고침 필요 — 이 화면은 {client} · 서버는 {server} · 화면 캐시 {sw}. 누르면 새로 고칩니다",
   "app.ver_reload": "새로 고침 필요",

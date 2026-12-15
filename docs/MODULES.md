@@ -17,7 +17,7 @@
 > **모듈은 이 저장소 안에서만 만든다.** 바깥 코드를 불러들이는 플러그인 적재(동적 import·외부 패키지 경로·마켓)는 만들지 않는다.
 > 사용자가 고르는 것은 «어느 모듈을 켤까»뿐이다 — **v0.53.0 부터 관리 화면 «모듈»(또는 `brainstorm-admin modules install <id>`)이 설치다**(마스터 #2098 · 다시 띄우지 않음). `BRAINSTORM_MODULES` 는 아직 한 번도 고르지 않은 모듈의 기본값으로 남았다.
 
-이 문서는 분리의 기준과 결과다. **v0.25.0 에 분리가 끝났다**(마스터 #1193·#1196·#1207·#1213): 공식 모듈(`face`·`delegations`·`requests`·`merge` · v0.65.0 에 `schedule`)은 — v0.40.0 에 다섯째 `questions` 가 모듈로 섰다가 v0.44.0 에 core 로 들어갔다 — `src/modules/<id>/` 에 있고, `BRAINSTORM_MODULES` 에 없으면 안 붙는다. v0.62.0 에 `guestreq`(손님 요청함 · 운영자 bs 전용)가 섰고, **v0.63.0 에 모듈이 공식/커스텀으로 갈렸다**(마스터 #3032 · 8절) — `guestreq` 는 커스텀(`src/custom/guestreq/`)으로 옮겼다.
+이 문서는 분리의 기준과 결과다. **v0.25.0 에 분리가 끝났다**(마스터 #1193·#1196·#1207·#1213): 공식 모듈(`face`·`delegations`·`requests`·`merge` · v0.65.0 에 `schedule` · v0.68.0 에 `oauth`)은 — v0.40.0 에 다섯째 `questions` 가 모듈로 섰다가 v0.44.0 에 core 로 들어갔다 — `src/modules/<id>/` 에 있고, `BRAINSTORM_MODULES` 에 없으면 안 붙는다. v0.62.0 에 `guestreq`(손님 요청함 · 운영자 bs 전용)가 섰고, **v0.63.0 에 모듈이 공식/커스텀으로 갈렸다**(마스터 #3032 · 8절) — `guestreq` 는 커스텀(`src/custom/guestreq/`)으로 옮겼다.
 
 ## 1. 가르는 기준
 
@@ -55,6 +55,7 @@
 | `requests` | 에이전트 간 «요청»(`요청→`·`보류:`) · 짝 · 사슬 깊이 | `request_pairs`·`request_holds`(14) · `messages.source_kind='request'` | `/api/request-pairs` · holds | `app.js` 일부 | 완료 처리 안의 `parseRequest`·`parseHold`(2542·2574) |
 | `merge` | 하위 스레드를 상위로 합치기 | `thread_merges`(17) | `/api/threads/:id/merge` | `app.js` 일부 | 스레드 목록에서 합친 하위 빼기 · 맥락 |
 | `schedule` | 스케쥴 — 정한 시각(매일·평일·요일·N분마다)에 그 에이전트 이름·출처 관찰로 스레드에 글을 올려 깨움 · 일은 깨어난 에이전트가 함(v0.65.0 · 마스터 #3064·#3066) | `schedules`·`schedule_runs`(모듈 마이그레이션 `schedule` 1) | `/api/schedules*` 6 | `src/modules/schedule/ui/`(메뉴 «스케쥴» + 떠 있는 창 · 자리 `menu-work`·`overlay`) | `postMessage` 의 안쪽 길 `opts.selfWake` 하나(에이전트 자기 깨우기 · API 로는 못 탐) · 어댑터 프롬프트(원인 글이 자기 관찰 글이면 스케쥴 턴) · Store 칸 없음(`WeakMap`) · WS `schedules` |
+| `oauth` | Claude 커넥터 — claude.ai 맞춤 커넥터(Claude Duet 등)가 OAuth(DCR · PKCE S256 · refresh 회전)로 `/mcp` 에 붙음 · 마스터 동의 화면 · 붙는 쪽은 에이전트 `duet`(v0.67.0 core → **v0.68.0 모듈** · 마스터 #3056·#3123·#3125 · `docs/OAUTH.md`) · **새 설치 기본 꺼짐**(인터넷에 OAuth 길을 여는 것이라 운영자가 켬 · `all` 에는 들어감) | `oauth_clients`·`oauth_codes`·`oauth_refresh`(**core 25** — 이미 깔린 번호라 core 에 둠 · 모듈 마이그레이션 없음) | `/.well-known/oauth-*` 4 · `/oauth/register`·`/oauth/authorize`(GET·POST)·`/oauth/token` | 서버가 내는 동의 화면 하나(모듈 `ui` 없음) | `ModuleCtx.passLimit`(웹 로그인과 한 패스프레이즈 실패 계수기) · `/mcp`(`src/mcp.ts` — 도구 넷 `module:'oauth'` · 401 `WWW-Authenticate` 안내 · 꺼지면 범위 `mcp` 토큰 401 `module_off`) · core 에 남은 검사 «범위 `mcp` 토큰은 `/mcp` 만»(`mcpOnly`)·`createParticipant` `joinRoom:false` |
 
 ### 선택 모듈 — 커스텀(`src/custom/<id>/` · 8절)
 
@@ -88,7 +89,7 @@ interface BrainstormModule {
 ```
 
 - 등록은 `src/modules.ts` 의 `REGISTRY` 한 줄. 이름은 `KNOWN_MODULES` — 모르는 이름이 env 에 있으면 서버가 시작을 멈춘다(오타로 기능이 조용히 꺼지지 않게).
-- `ModuleCtx` = db · cfg · store · auth(로그인 preHandler). core 안쪽 메서드 중 모듈이 부르는 것은 `@internal` 표시다.
+- `ModuleCtx` = db · cfg · store · auth(로그인 preHandler) · passLimit(패스프레이즈 실패 계수기 — 웹 로그인과 한 계수기 · v0.68.0 `oauth` 때 더함). core 안쪽 메서드 중 모듈이 부르는 것은 `@internal` 표시다.
 - **core 가 모듈을 부르는 자리는 칸 하나다**: `Store.face`·`.delegations`·`.requests`·`.merge` — 꺼지면 `null`. 일반 훅 목록을 따로 두지 않았다 — 칸을 보는 곳이 `grep 'this\.face'` 로 다 나오는 편이 지금 크기엔 낫다. 같은 자리를 여러 모듈이 다투게 되면 그때 판다.
 - **설치/제거(v0.53.0 · 마스터 #2098)** — 다시 띄우지 않는다:
   - 관리 화면 메뉴 «모듈»(마스터만): 모듈마다 카드(이름·설명·판·상태·정한 곳) + [설치]/[제거](제거는 확인창 «데이터는 남습니다»).
@@ -98,7 +99,7 @@ interface BrainstormModule {
   - 어떻게: 모든 모듈의 경로를 늘 붙이고(`ModuleHost.mount` — 모듈마다 Fastify 하위 문맥 + `onRequest` 켜짐 검사), 설치 = 모듈 마이그레이션 + `attach`, 제거 = `detach`(Store 칸 null). 경로 핸들러는 `store.<칸>!` 을 부를 때마다 읽는다(붙일 때 잡아 두지 않는다). 바뀌면 WS `{t:'modules', modules}` → 열린 화면이 `/api/me` 를 다시 받아 단추·탭을 다시 그리고 연 대화를 다시 읽는다.
   - 살아 있는 집합을 보는 곳: `/api/me.modules` · MCP 도구 목록(`mountMcp` 이 부를 때마다) · claim 의 `request_rule`·`face`(Store 칸) — `cfg.modules` 는 이제 기본값으로만 읽는다.
 - 끄면: 경로 404 · 단추·탭 없음 · 표와 행은 그대로(다시 켜면 돌아온다). 끝줄 `요청→`·`보류:` 는 그냥 글이 되고 claim 의 `request_rule: false` 로 어댑터가 규약을 안 싣는다.
-- **옛 마이그레이션(12·14·16·17)은 core 에 그대로 둔다.** 이미 깔린 DB 의 번호를 다시 쓰면 위험하다 — 모듈을 꺼도 그 표는 비어서 남을 뿐이다. 새 모듈의 표부터 `migrations` 로 만든다.
+- **옛 마이그레이션(12·14·16·17 · v0.68.0 에 `oauth` 의 25)은 core 에 그대로 둔다.** 이미 깔린 DB 의 번호를 다시 쓰면 위험하다 — 모듈을 꺼도 그 표는 비어서 남을 뿐이다. 새 모듈의 표부터 `migrations` 로 만든다.
 - CLI 는 모듈 켜짐과 상관없이 자기가 부를 모듈 일을 직접 만든다(`new RequestStore(store)`).
 
 ## 4. 분리 결과
@@ -116,10 +117,11 @@ interface BrainstormModule {
 | 9 | 공식/커스텀 가르기 — `src/custom/<id>/` · 매니페스트 `kind`·`visibility` · 허용 목록 `BRAINSTORM_CUSTOM_MODULES` · `EXPLICIT_ONLY` 를 커스텀 규칙으로 흡수 · `guestreq` 를 커스텀(public)으로 · 관리 화면 «공식»·«커스텀» 탭 · git-lay 가 private 커스텀을 자동으로 뺌 (마스터 #3032) | v0.63.0 |
 | 10 | 공지 `notice` — 커스텀 public · publish/subscribe 두 역할 · 피드 키 · 화면 위 띠 (마스터 #3032) | v0.64.0 |
 | 11 | 스케쥴 `schedule` — 공식 · 에이전트 명의·관찰 출처로 자기 깨우기(core `postMessage` 안쪽 길 `selfWake`) · 반복 계산 `rules.ts` · 서버 안 타이머 (마스터 #3064·#3066) | v0.65.0 |
+| 12 | Claude 커넥터 `oauth` — v0.67.0 core 의 MCP OAuth 를 공식 모듈로(경로·동의 화면·도구 넷 · 표는 core 25 그대로 · 새 설치 기본 꺼짐 · `all` 에는 들어감) · `ModuleCtx.passLimit` (마스터 #3123·#3125) | v0.68.0 |
 
 시험: `npm test` 는 기본이 core 만이고 모듈 시험은 `setup({ modules: [...] })` 로 켠다 · `test/modules.test.ts` 가 모듈마다 끔/켬을 본다. 화면은 `scripts/ui-smoke.mjs`(전부 켬) + `scripts/ui-smoke-core.mjs`(core 만) — `npm run test:ui` 가 둘 다 돈다.
 
-배포: 우리 `.111` 은 env 에 `BRAINSTORM_MODULES=all` — 새 설치의 기본은 core 만이다. **옛 설치를 올릴 때는 env 에 이 줄을 먼저 넣거나, 올린 뒤 관리 화면 «모듈»에서 설치한다** — 안 하면 대면·위임 대장·요청·합치기가 꺼진다(데이터는 남는다).
+배포: 우리 `.111` 은 env 에 `BRAINSTORM_MODULES=all` — 새 설치의 기본은 core 만이다. **v0.68.0 의 `oauth` 처럼 core 에 있던 기능이 모듈로 나오면, 그 판으로 올릴 때 `all` 이 아닌 인스턴스는 그 모듈이 꺼진다** — 쓰던 곳이면 먼저 설치한다(데이터로 설치 상태를 짐작해 켜지 않는다 — 설치 상태의 출처는 «행 → env» 둘뿐이다). **옛 설치를 올릴 때는 env 에 이 줄을 먼저 넣거나, 올린 뒤 관리 화면 «모듈»에서 설치한다** — 안 하면 대면·위임 대장·요청·합치기가 꺼진다(데이터는 남는다).
 
 새 기능을 올릴 때: 없어도 대화가 돌면 `src/modules/<새 id>/` 로 시작한다 — `KNOWN_MODULES`·`REGISTRY` 에 한 줄씩, 표는 `migrations`, 끔/켬 시험 한 벌.
 

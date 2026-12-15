@@ -1043,7 +1043,7 @@ describe('참여자 자기소개 API (마이그레이션 24)', () => {
 
   test('/healthz schema 24 · 옛 참여자는 칸 없음 그대로', async () => {
     const h = await (await fetch(`${ctx.base}/healthz`)).json();
-    assert.equal(h.schema, 24);
+    assert.ok(h.schema >= 24, String(h.schema)); // 25(MCP OAuth) 부터는 그 시험이 판을 본다
     const ps = (await ctx.master('GET', '/api/participants')).json.participants;
     const m = ps.find((x: any) => x.id === 'master');
     assert.deepEqual(Object.keys(m).sort(), ['id', 'is_master', 'kind', 'name']);

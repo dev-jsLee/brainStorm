@@ -555,6 +555,44 @@ const MIGRATIONS: Migration[] = [
   ALTER TABLE participants ADD COLUMN description TEXT;
   ALTER TABLE participants ADD COLUMN skills TEXT;
   `,
+  // 25 — MCP OAuth(2026-12-14 · 마스터 #3056 · docs/OAUTH.md · src/modules/oauth/ — v0.68.0 부터 모듈 oauth · 표는 core 에 남김): claude.ai 맞춤 커넥터(Claude Duet)가 /mcp 에 붙는 길.
+  //     oauth_clients = DCR 로 등록한 공개 클라이언트(비밀 없음) · oauth_codes = 권한 코드(해시 · 1회용 · PKCE S256 challenge) ·
+  //     oauth_refresh = refresh 토큰(해시 · 회전 — 쓰면 used_at · 다시 쓰면 그 묶음을 끊는다). access 토큰은 새 표가 아니라 credentials 행이다
+  //     (묶음 하나 = credentials 한 행 · refresh 때 그 행의 token_hash·expires_at 을 바꾼다 — 참여자 탭에서 폐기하면 refresh 도 막힌다). 기존 표·행은 그대로.
+  `
+  CREATE TABLE oauth_clients (
+    id            TEXT PRIMARY KEY,
+    client_name   TEXT,
+    redirect_uris TEXT NOT NULL,
+    created_at    INTEGER NOT NULL,
+    last_used_at  INTEGER
+  );
+  CREATE TABLE oauth_codes (
+    code_hash      TEXT PRIMARY KEY,
+    client_id      TEXT NOT NULL,
+    redirect_uri   TEXT NOT NULL,
+    code_challenge TEXT NOT NULL,
+    scope          TEXT,
+    resource       TEXT,
+    participant_id TEXT NOT NULL,
+    approved_by    TEXT NOT NULL,
+    created_at     INTEGER NOT NULL,
+    expires_at     INTEGER NOT NULL,
+    used_at        INTEGER,
+    credential_id  TEXT
+  );
+  CREATE TABLE oauth_refresh (
+    token_hash     TEXT PRIMARY KEY,
+    credential_id  TEXT NOT NULL,
+    client_id      TEXT NOT NULL,
+    participant_id TEXT NOT NULL,
+    created_at     INTEGER NOT NULL,
+    expires_at     INTEGER NOT NULL,
+    used_at        INTEGER,
+    revoked_at     INTEGER
+  );
+  CREATE INDEX oauth_refresh_cred ON oauth_refresh(credential_id);
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

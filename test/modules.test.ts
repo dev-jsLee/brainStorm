@@ -236,7 +236,7 @@ describe('모듈 설치/제거 — 다시 띄우지 않고(마스터 #2098 · �
     await a.close();
     // env 를 all 로 바꿔 다시 띄워도 face 는 꺼진 채(행) · requests 는 켜진 채(행) · delegations·merge 는 env 대로
     const b = await setup({ modules: parseModules('all') }, dataDir);
-    assert.deepEqual(b.app.modules.enabled(), ['delegations', 'requests', 'merge', 'schedule']);
+    assert.deepEqual(b.app.modules.enabled(), ['delegations', 'requests', 'merge', 'schedule', 'oauth']);
     assert.equal((await b.master('GET', `/api/threads/x/face`)).json.error, 'module_off');
     await b.close();
     const c2 = await setup({ modules: [] }, dataDir);

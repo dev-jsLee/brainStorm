@@ -16,6 +16,10 @@ export interface Config {
   trustedProxies: string[];
   /** 쿠키 인증 요청과 WebSocket이 허용하는 Origin 목록 */
   origins: string[];
+  /** 공개 주소(마스터 #3056 · MCP OAuth 메타데이터의 기준) — BRAINSTORM_PUBLIC_ORIGIN(예 https://bs.example.com · 끝 / 없음) · 비면 요청 Host */
+  publicOrigin: string;
+  /** OAuth DCR 이 받는 redirect_uri 허용 목록에 더할 것 — BRAINSTORM_OAUTH_REDIRECTS(쉼표) · 기본 claude.ai·claude.com 콜백 둘은 늘 들어 있다 */
+  oauthRedirects: string[];
   /** 'auto' = 요청이 https일 때만 Secure. 'always' | 'never' */
   secureCookie: 'auto' | 'always' | 'never';
   bodyMaxChars: number;
@@ -154,6 +158,8 @@ export function loadConfig(over: Partial<Config> = {}): Config {
     backupsDir: path.join(dataDir, 'backups'),
     listen,
     origins,
+    publicOrigin: (process.env.BRAINSTORM_PUBLIC_ORIGIN ?? '').trim().replace(/\/+$/, ''),
+    oauthRedirects: (process.env.BRAINSTORM_OAUTH_REDIRECTS ?? '').split(',').map((x) => x.trim()).filter(Boolean),
     trustedProxies: (process.env.BRAINSTORM_TRUSTED_PROXIES ?? '').split(',').map((x) => x.trim()).filter(Boolean),
     secureCookie: (process.env.BRAINSTORM_SECURE_COOKIE as Config['secureCookie']) ?? 'auto',
     bodyMaxChars: int('BRAINSTORM_BODY_MAX_CHARS', 32_000),
