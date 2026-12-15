@@ -52,6 +52,8 @@ CREATE TABLE IF NOT EXISTS question_items (
 
 const LIM = { items: [1, 4], options: [2, 4], header: 40, question: 1000, label: 200, desc: 500, text: 2000, note: 2000, inferred: 1000 } as const;
 const CLOSE_REASONS = ['answered_in_chat', 'superseded', 'obsolete'] as const;
+/** «작업 취소»로 닫은 질문의 메모 표지(상태는 dismissed 그대로 — 표 CHECK 를 안 바꾼다) */
+export const CANCEL_MARK = '[작업 취소]';
 type CloseReason = (typeof CLOSE_REASONS)[number];
 
 export interface QuestionItemInput {
@@ -386,20 +388,40 @@ export class QuestionStore {
     return { question: this.out(this.row(id)), changed };
   }
 
-  /** «필요 없음» — 닫고 «이 결정은 하지 말 것»을 지시로 보낸다 */
-  dismissQuestion(pr: Principal, id: string, input: { note?: unknown } = {}): { question: Question; message_seq: number } {
-    this.s.requireMaster(pr, 'question.dismiss', { target_type: 'question', target_id: id });
+  /**
+   * «이미 끝남»(마스터 #3107) — 이미 끝난 이야기라 답할 것이 없다. 조용히 닫는다(status obsolete · closed_by 마스터).
+   * 지시 글을 안 보내므로 에이전트를 다시 부르지 않는다 — 의미 없는 답이 안 생긴다.
+   */
+  resolveQuestion(pr: Principal, id: string, input: { note?: unknown } = {}): { question: Question } {
+    this.s.requireMaster(pr, 'question.resolve', { target_type: 'question', target_id: id });
     const r = this.row(id);
     this.requireOpen(r);
     const note = str(input.note, LIM.note, 'note', false);
+    this.s.db.transaction(() => {
+      this.closeRow(id, 'obsolete', pr.participant.id, now(), { note });
+      this.s.audit({ actor: this.s.actorOf(pr), action: 'question.resolve', target_type: 'question', target_id: id, thread_id: r.thread_id, result: 'ok' });
+    })();
+    const nr = this.row(id);
+    this.notify(nr);
+    return { question: this.out(nr) };
+  }
+
+  /** «필요 없음» — 닫고 «이 결정은 하지 말 것»을 지시로 보낸다 · cancel=true 면 «작업 취소»(마스터 #3107 — 그 작업 전체를 멈추라는 지시 · 메모 앞에 표지) */
+  dismissQuestion(pr: Principal, id: string, input: { note?: unknown } = {}, cancel = false): { question: Question; message_seq: number } {
+    const action = cancel ? 'question.cancel' : 'question.dismiss';
+    this.s.requireMaster(pr, action, { target_type: 'question', target_id: id });
+    const r = this.row(id);
+    this.requireOpen(r);
+    const given = str(input.note, LIM.note, 'note', false);
     const L = this.s.lang();
-    const body = [tr(L, 'srv.q.dismiss', { seq: r.message_seq ?? '?' }), ...(note ? [tr(L, 'srv.q.note', { note })] : [])].join('\n');
+    const body = [tr(L, cancel ? 'srv.q.cancel' : 'srv.q.dismiss', { seq: r.message_seq ?? '?' }), ...(given ? [tr(L, 'srv.q.note', { note: given })] : [])].join('\n');
+    const note = cancel ? `${CANCEL_MARK}${given ? ` ${given}` : ''}` : given;
     const t = now();
     let seq = 0;
     this.s.db.transaction(() => {
-      seq = this.postInstruction(pr, r, body, 'q-dis');
+      seq = this.postInstruction(pr, r, body, cancel ? 'q-can' : 'q-dis');
       this.closeRow(id, 'dismissed', pr.participant.id, t, { note, answer_seq: seq });
-      this.s.audit({ actor: this.s.actorOf(pr), action: 'question.dismiss', target_type: 'question', target_id: id, thread_id: r.thread_id, result: 'ok', after: { message_seq: seq } });
+      this.s.audit({ actor: this.s.actorOf(pr), action, target_type: 'question', target_id: id, thread_id: r.thread_id, result: 'ok', after: { message_seq: seq } });
     })();
     const nr = this.row(id);
     this.notify(nr);

@@ -417,6 +417,24 @@ ok($('tag-list').querySelector('details summary')?.textContent === '보관 1', '
   await until(() => w.__S.cur !== th && w.__S.detail?.thread.title === '#NAS', '다시 누르면 있는 스레드로');
   ok(w.__S.threads.length === n0, '새로 만들지 않음');
 }
+// 태그 종류 관리(마스터 #3107): 한 창에서 주제 → 메타 → 주제
+{
+  ok(!$('tag-kinds').hidden, '마스터에게 «종류 관리»');
+  $('tag-kinds').click();
+  await until(() => !$('confirm').hidden && $('confirm-extra').querySelectorAll('.tk-col').length === 2, '종류 관리 창 · 두 칸');
+  const name = '인프라';
+  const pick = (col) => [...$('confirm-extra').querySelectorAll('.tk-col')[col].querySelectorAll('.tk-item')].find((l) => l.textContent.includes(`#${name}`));
+  ok(pick(0) && !pick(1), '#인프라 는 주제 칸');
+  pick(0).querySelector('input').checked = true;
+  $('confirm-extra').querySelectorAll('.tk-col')[0].querySelector('button').click();
+  await until(() => w.__S.tags.find((x) => x.name === name)?.kind === 'meta' && pick(1), '→ 메타 (창 안에서 칸 이동)');
+  ok($('confirm-extra').querySelector('.tk-msg').textContent.includes('1개'), '결과 줄');
+  pick(1).querySelector('input').checked = true;
+  $('confirm-extra').querySelectorAll('.tk-col')[1].querySelector('button').click();
+  await until(() => w.__S.tags.find((x) => x.name === name)?.kind === 'topic' && pick(0), '→ 주제로 되돌림');
+  $('confirm-ok').click();
+  ok($('confirm').hidden, '닫기');
+}
 console.log('errors:', errors);
 if (errors.length) throw new Error('화면 오류');
 console.log('태그 화면 스모크 통과');

@@ -144,6 +144,28 @@ describe('질문함 API', () => {
     assert.deepEqual(m.recipients, ['alpha']);
   });
 
+  test('이미 끝남 → 글 없이 닫힘(obsolete · 마스터) · 작업 취소 → 지시 글 + 표지 · 에이전트는 못 함(403) · 다시 열기', async () => {
+    const th = await room('이미 끝남');
+    const { question: q } = await ask('alpha', th);
+    assert.equal((await A('alpha', 'POST', `/api/questions/${q.id}/resolve`, {})).status, 403);
+    const n0 = (await msgs(th)).length;
+    const r = await M('POST', `/api/questions/${q.id}/resolve`, { note: '어제 끝남' });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.question.status, 'obsolete');
+    assert.equal((await msgs(th)).length, n0, '이미 끝남은 글을 안 만든다(에이전트를 안 부른다)');
+    assert.equal((await M('POST', `/api/questions/${q.id}/resolve`, {})).status, 409, '이미 닫힘');
+    const { question: q2 } = await ask('beta', th);
+    assert.equal((await A('beta', 'POST', `/api/questions/${q2.id}/cancel`, {})).status, 403);
+    const c = await M('POST', `/api/questions/${q2.id}/cancel`, { note: '방향이 바뀜' });
+    assert.equal(c.json.question.status, 'dismissed');
+    assert.match(c.json.question.note, /^\[작업 취소\] 방향이 바뀜$/);
+    const m = (await msgs(th)).find((x) => x.seq === c.json.message_seq);
+    assert.match(m.body, /작업 취소 — 이 질문이 걸린 작업 전체를 멈춘다/);
+    assert.match(m.body, /방향이 바뀜/);
+    assert.deepEqual(m.recipients, ['beta']);
+    assert.equal((await M('POST', `/api/questions/${q2.id}/reopen`, {})).json.question.status, 'open');
+  });
+
   test('닫기: 물은 본인만(403) · 근거 글 필수 · 문항별 — 남은 문항이 있으면 열린 채 · 다 닫히면 글로 답함', async () => {
     const th = await room('닫기');
     const { question: q } = await ask('alpha', th, [ITEM('하나?'), ITEM('둘?')]);

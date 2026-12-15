@@ -1985,6 +1985,7 @@ function tagItem(tg) {
       el('span', { class: 'ttl' }, `#${tg.name}`),
       tg.archived_at ? el('span', { class: 'badge' }, t('app.tag_archived')) : null,
       tg.hidden_at ? el('span', { class: 'badge' }, t('app.tag_hidden')) : null,
+      tg.kind === 'meta' ? el('span', { class: 'badge badge-meta', title: t('app.tag_kind_meta') }, t('app.tag_meta_badge')) : null,
       tg.deleted_at ? el('span', { class: 'badge' }, t('app.tag_trashed')) : null,
     ),
     el('div', { class: 'l2' }, `${tagRecipientLine(tg)} · ${t(`app.tag_band_${band}`)}`),
@@ -2110,6 +2111,7 @@ const agentList = () => [...S.participants.values()].filter((p) => p.kind === 'a
 function renderTagAdmin() {
   const master = !!S.me?.is_master;
   $('tag-new').hidden = !master;
+  $('tag-kinds').hidden = !master;
   $('tag-default-row').hidden = !master;
   if (master) {
     const sel = $('tag-default-agent');
@@ -2141,6 +2143,50 @@ $('tag-new').addEventListener('click', async () => {
     notify(t('app.failed_title'), e.message);
   }
 });
+// ── 태그 종류 관리(마스터 #3107): 주제 ↔ 메타를 한 창에서 여럿 골라 바꾼다 — 바로 적용(되돌리기 쉬움) · 스레드 고정 태그는 메타로 못 바꾼다(409 tag_pinned)
+async function openTagKinds() {
+  const msg = el('p', { class: 'small muted tk-msg', role: 'status' });
+  const filter = el('input', { type: 'search', class: 'tk-filter', placeholder: t('app.tk_filter'), 'aria-label': t('app.tk_filter'), autocomplete: 'off' });
+  const cols = el('div', { class: 'tk-cols' });
+  const col = (kind) => {
+    const to = kind === 'meta' ? 'topic' : 'meta';
+    const list = S.tags.filter((x) => !x.deleted_at && (x.kind === 'meta' ? 'meta' : 'topic') === kind).sort((a, b) => a.name.localeCompare(b.name));
+    const q = filter.value.trim().replace(/^#/, '').toLowerCase();
+    const shown = q ? list.filter((x) => x.name.toLowerCase().includes(q)) : list;
+    const box = el(
+      'div',
+      { class: 'tk-list', role: 'group', 'aria-label': t(`app.tag_kind_${kind}`) },
+      ...shown.map((x) =>
+        el('label', { class: `tk-item${x.archived_at || x.hidden_at ? ' muted' : ''}` }, el('input', { type: 'checkbox', value: x.id }), ` #${x.name}`, x.archived_at ? el('span', { class: 'badge' }, t('app.tag_archived')) : null),
+      ),
+    );
+    if (!shown.length) box.append(el('p', { class: 'small muted' }, t('app.tk_empty')));
+    const move = el('button', { type: 'button', class: 'small' }, t(`app.tk_to_${to}`));
+    move.addEventListener('click', async () => {
+      const ids = [...box.querySelectorAll('input:checked')].map((i) => i.value);
+      if (!ids.length) return (msg.textContent = t('app.tk_pick'));
+      move.disabled = true;
+      const fails = [];
+      for (const id of ids) {
+        try {
+          await api('PATCH', `/api/tags/${encodeURIComponent(id)}`, { kind: to });
+        } catch (e) {
+          fails.push(`#${S.tags.find((x) => x.id === id)?.name ?? id}: ${e.message}`);
+        }
+      }
+      await loadTags();
+      if (S.mode === 'tag' && S.tagCur) showTag(S.tagCur).catch(() => {});
+      msg.textContent = t('app.tk_done', { n: ids.length - fails.length, kind: t(`app.tag_kind_${to}`) }) + (fails.length ? ` · ${t('app.tk_fail', { list: fails.join(' · ') })}` : '');
+      draw();
+    });
+    return el('section', { class: 'tk-col' }, el('h4', {}, `${t(`app.tag_kind_${kind}`)} (${list.length})`), box, move);
+  };
+  const draw = () => cols.replaceChildren(col('topic'), col('meta'));
+  filter.addEventListener('input', draw);
+  draw();
+  await ask({ title: t('app.tk_title'), text: t('app.tk_text'), ok: t('app.tk_close'), extra: el('div', { class: 'tk' }, filter, cols, msg) });
+}
+$('tag-kinds').addEventListener('click', () => openTagKinds().catch((e) => notify(t('app.failed_title'), e.message)));
 function renderTagPageAdmin(tg) {
   const master = !!S.me?.is_master;
   $('tg-admin').hidden = !master || !tg || !!tg.deleted_at;

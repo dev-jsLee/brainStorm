@@ -1,6 +1,6 @@
 // 화면 스모크 — 질문함(모듈 questions · 2026-11-19). jsdom 으로 public/app.js 를 실제 서버에 붙여
 // 에이전트가 올린 질문이 메뉴 열린 수 · 방의 축소 카드 · 질문함 카드(추천안 첫 자리 «(추천)»)로 보이고,
-// 나중에 · 빠진 답 안내 · 보내기(지시 글이 그 방에) · 닫힌 목록 · 에이전트가 글로 답함으로 내린 것 · 다시 열기가 도는지 본다.
+// 나중에 · 빠진 답 안내 · 보내기(지시 글이 그 방에) · 닫힌 목록 · 에이전트가 글로 답함으로 내린 것 · 다시 열기 · «이미 끝남»(글 없음) · «작업 취소»(확인창 → 지시 글)가 도는지 본다.
 // 실행: node scripts/ui-smoke-questions.mjs (빌드 뒤)
 import { JSDOM } from 'jsdom';
 import fs from 'node:fs';
@@ -181,6 +181,22 @@ ok($('q-dock').textContent.includes('하위방 질문?') && [...$('q-dock').quer
 await until(() => !$('q-dock').querySelector('.qd-tabs') && $('q-dock').querySelector('fieldset'), '다시 올리기 → 열림으로');
 await go(sub.id);
 await until(() => !$('q-dock').hidden && $('q-dock').textContent.includes('하위방 질문?') && !$('q-dock').querySelector('.qd-room'), '하위 스레드에서는 제 질문만 · 방 이름 없음');
+
+// «이미 끝남» — 글 없이 조용히 닫힘 · «작업 취소» — 확인창 뒤 지시 글(마스터 #3107 · v0.66.1)
+const subMsgs = async () => (await ctx.master('GET', `/api/threads/${sub.id}/messages`)).json.messages;
+const before = (await subMsgs()).length;
+[...$('q-dock').querySelectorAll('.q-actions button')].find((b) => b.textContent === '이미 끝남').click();
+await until(() => $('q-dock').hidden, '«이미 끝남» → 질문창 걷힘');
+ok((await subMsgs()).length === before, '«이미 끝남»은 글을 안 만듦(에이전트를 안 부름)');
+const q4 = (await ctx.agent('alpha', 'POST', '/api/questions', { thread_id: sub.id, items: [{ question: '취소할 질문?', options: ['예', '아니오'] }] })).json.question;
+await until(() => !$('q-dock').hidden && $('q-dock').textContent.includes('취소할 질문?'), '새 질문이 질문창에');
+[...$('q-dock').querySelectorAll('.q-actions button')].find((b) => b.textContent === '작업 취소').click();
+await until(() => !$('confirm').hidden, '«작업 취소» → 확인창');
+$('confirm-ok').click();
+await until(() => $('q-dock').hidden, '확인 → 질문창 걷힘');
+const ms4 = await subMsgs();
+const can = ms4.find((m) => m.body.includes(`#${q4.message_seq}`) && m.recipients[0] === 'alpha' && m.seq > q4.message_seq);
+ok(can, '«작업 취소» → 물은 에이전트에게 지시 글');
 
 console.log('errors:', errors);
 if (errors.length) throw new Error('화면 오류');

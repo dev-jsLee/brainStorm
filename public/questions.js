@@ -97,6 +97,9 @@ function qAnswerText(it) {
   if (a.text) parts.push(t('app.q.typed', { text: a.text }));
   return parts.join(' · ');
 }
+/** «작업 취소» 표지 — 서버 src/questions/store.ts CANCEL_MARK 와 같은 글자 */
+const CANCEL_MARK = '[작업 취소]';
+const qNoteShown = (q) => (q.note ?? '').replace(CANCEL_MARK, '').trim();
 /** 닫은 까닭 한 줄 */
 function qClosedLine(q) {
   const who = pname(q.asker_id);
@@ -110,9 +113,9 @@ function qClosedLine(q) {
     case 'superseded':
       return t('app.q.closed.superseded');
     case 'obsolete':
-      return t('app.q.closed.obsolete', { who });
+      return q.closed_by && q.closed_by !== q.asker_id ? t('app.q.closed.resolved') : t('app.q.closed.obsolete', { who });
     case 'dismissed':
-      return t('app.q.closed.dismissed');
+      return q.note?.startsWith(CANCEL_MARK) ? t('app.q.closed.cancelled') : t('app.q.closed.dismissed');
     default:
       return qStatusWord(q.status);
   }
@@ -149,7 +152,10 @@ function qCard(q) {
         q.status === 'snoozed'
           ? el('button', { type: 'button', onclick: (e) => qAct(q, 'snooze', e.currentTarget, { on: false }) }, t('app.q.unsnooze'))
           : el('button', { type: 'button', onclick: (e) => qAct(q, 'snooze', e.currentTarget, { on: true }) }, t('app.q.snooze')),
-        el('button', { type: 'button', class: 'danger', onclick: (e) => qDismiss(q, e.currentTarget, note) }, t('app.q.dismiss')),
+        // «이미 끝남»(마스터 #3107): 조용히 닫음 — 지시를 안 보내 에이전트를 안 부른다
+        el('button', { type: 'button', title: t('app.q.resolve_title'), onclick: (e) => qAct(q, 'resolve', e.currentTarget, { note: note.value.trim() || undefined }) }, t('app.q.resolve')),
+        el('button', { type: 'button', class: 'danger', title: t('app.q.dismiss_tip'), onclick: (e) => qDismiss(q, e.currentTarget, note) }, t('app.q.dismiss')),
+        el('button', { type: 'button', class: 'danger', onclick: (e) => qCancel(q, e.currentTarget, note) }, t('app.q.cancel')),
       ),
     );
   } else {
@@ -159,7 +165,7 @@ function qCard(q) {
         { class: 'q-closed' },
         el('span', {}, qClosedLine(q)),
         q.by_msg_seq ? seqLink(q.by_msg_seq) : null,
-        q.note ? el('span', { class: 'muted' }, t('app.q.note_line', { note: q.note })) : null,
+        qNoteShown(q) ? el('span', { class: 'muted' }, t('app.q.note_line', { note: qNoteShown(q) })) : null,
         el('span', { class: 'spacer' }),
         el('button', { type: 'button', onclick: (e) => qReopen(q, e.currentTarget) }, t('app.q.reopen')),
       ),
@@ -214,6 +220,11 @@ async function qDismiss(q, btn, note) {
   const ok = await ask({ title: t('app.q.dismiss_title'), text: t('app.q.dismiss_text', { who: pname(q.asker_id) }), ok: t('app.q.dismiss'), danger: true });
   if (!ok) return;
   await qCall(q, 'dismiss', btn, { note: note.value.trim() || undefined });
+}
+async function qCancel(q, btn, note) {
+  const ok = await ask({ title: t('app.q.cancel_title'), text: t('app.q.cancel_text', { who: pname(q.asker_id) }), ok: t('app.q.cancel'), danger: true });
+  if (!ok) return;
+  await qCall(q, 'cancel', btn, { note: note.value.trim() || undefined });
 }
 async function qReopen(q, btn) {
   await qCall(q, 'reopen', btn, {});
@@ -373,6 +384,8 @@ function renderQDock() {
     q.status === 'snoozed'
       ? el('button', { type: 'button', class: 'small', onclick: (e) => qAct(q, 'snooze', e.currentTarget, { on: false }) }, t('app.q.unsnooze'))
       : el('button', { type: 'button', class: 'small', title: t('app.qd.snooze_title'), onclick: (e) => qAct(q, 'snooze', e.currentTarget, { on: true }) }, t('app.q.snooze')),
+    el('button', { type: 'button', class: 'small', title: t('app.q.resolve_title'), onclick: (e) => qAct(q, 'resolve', e.currentTarget, { note: note.value.trim() || undefined }) }, t('app.q.resolve')),
+    el('button', { type: 'button', class: 'small danger', onclick: (e) => qCancel(q, e.currentTarget, note) }, t('app.q.cancel')),
   );
   dock.replaceChildren(head, body, note, acts);
   dock.hidden = false;
