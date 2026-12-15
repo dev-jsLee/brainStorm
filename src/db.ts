@@ -548,6 +548,13 @@ const MIGRATIONS: Migration[] = [
     changed_by TEXT
   );
   `,
+  // 24 — 참여자 자기소개(2026-11-30 v0.56.0 · 마스터 #2297 · A2A 검토 개선안 2): A2A Agent Card 꼴의 «설명»·«할 줄 아는 일».
+  //     description = 한 단락(NULL = 없음) · skills = JSON 배열 [{id, name, description, tags[]}](NULL = 없음).
+  //     옛 참여자는 둘 다 NULL — 화면·claim 은 빈 칸으로 본다. A2A 어댑터는 상대 카드에서 채우고, 마스터는 관리 화면에서 고친다.
+  `
+  ALTER TABLE participants ADD COLUMN description TEXT;
+  ALTER TABLE participants ADD COLUMN skills TEXT;
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

@@ -1,5 +1,5 @@
 // 설정은 전부 환경 변수로 받는다. 배포에서는 /etc/brainstorm/brainstorm.env 가 채운다.
-import { parseModules } from './modules.js';
+import { parseCustomModules, parseModules } from './modules.js';
 import path from 'node:path';
 
 export interface Config {
@@ -62,6 +62,42 @@ export interface Config {
   lang: string;
   /** 켠 선택 모듈(마스터 #1193 · docs/MODULES.md) — BRAINSTORM_MODULES · 비면 core 만 */
   modules: string[];
+  /**
+   * 이 인스턴스가 존재를 허용한 커스텀 모듈(마스터 #3032 · docs/MODULES.md 8절) — BRAINSTORM_CUSTOM_MODULES · 비면 커스텀은 목록·관리 화면·CLI 에 안 보이고 설치도 404
+   */
+  customModules: string[];
+  /** 모듈이 자기 설정을 읽는 환경(기본 process.env) — 커스텀 모듈의 BRAINSTORM_NOTICE_* 등. core 는 안 읽는다 · 시험은 setup({ moduleEnv }) 로 바꿔 낀다 */
+  moduleEnv: Record<string, string | undefined>;
+  /**
+   * 기준 경로(계정별 인스턴스 · 마스터 #2900) — 예 `/alice`. 비면 '' = 지금처럼 `/` 에서 돈다.
+   * 설정하면 모든 HTTP·WS·정적 파일·쿠키 Path·서비스 워커 scope·manifest 가 이 접두 안에서만 돈다(밖은 404 · `/alice` → `/alice/`)
+   */
+  basePath: string;
+  /**
+   * 앞단 신원 머리 로그인(계정별 인스턴스 · 마스터 #2900) — 앞단(nginx + Authentik)이 붙인 머리 `header` 값이 `user` 와 같고
+   * 요청이 루프백 또는 BRAINSTORM_TRUSTED_PROXIES 의 주소(정확히 같은 IP)에서 왔을 때만 `POST /api/auth/proxy` 가 마스터 웹 세션을 낸다. null = 끔
+   */
+  proxyAuth: { header: string; user: string } | null;
+}
+
+/** BRAINSTORM_BASE_PATH 다듬기 — '' · '/' → '' · 끝 '/' 는 뗀다 · 경로 안전 글자(영숫자 . _ ~ -)의 마디만 · '.'·'..' 마디 거절 */
+export function normBasePath(s: string | undefined): string {
+  const v = (s ?? '').trim();
+  if (v === '' || v === '/') return '';
+  if (!/^(\/[A-Za-z0-9._~-]+)+\/?$/.test(v)) throw new Error(`BRAINSTORM_BASE_PATH 는 /이름 꼴(영숫자 . _ ~ -)이어야 한다: ${v}`);
+  const out = v.replace(/\/$/, '');
+  if (out.split('/').some((seg) => seg === '.' || seg === '..')) throw new Error(`BRAINSTORM_BASE_PATH 에 . · .. 마디는 안 된다: ${v}`);
+  return out;
+}
+
+/** BRAINSTORM_PROXY_AUTH_HEADER · BRAINSTORM_PROXY_AUTH_USER — 둘 다 있어야 켜진다(하나만 있으면 설정 오류) */
+export function parseProxyAuth(env: NodeJS.ProcessEnv = process.env): Config['proxyAuth'] {
+  const header = (env.BRAINSTORM_PROXY_AUTH_HEADER ?? '').trim().toLowerCase();
+  const user = (env.BRAINSTORM_PROXY_AUTH_USER ?? '').trim();
+  if (!header && !user) return null;
+  if (!header || !user) throw new Error('BRAINSTORM_PROXY_AUTH_HEADER 와 BRAINSTORM_PROXY_AUTH_USER 는 함께 둔다');
+  if (!/^x-[a-z0-9-]+$/.test(header)) throw new Error(`BRAINSTORM_PROXY_AUTH_HEADER 는 x- 로 시작하는 머리 이름이어야 한다: ${header}`);
+  return { header, user };
 }
 
 function int(name: string, def: number): number {
@@ -151,6 +187,10 @@ export function loadConfig(over: Partial<Config> = {}): Config {
     faceMaxTurns: int('BRAINSTORM_FACE_MAX_TURNS', 6),
     lang: process.env.BRAINSTORM_LANG || 'ko',
     modules: parseModules(process.env.BRAINSTORM_MODULES),
+    customModules: parseCustomModules(process.env.BRAINSTORM_CUSTOM_MODULES),
+    moduleEnv: process.env,
+    basePath: normBasePath(process.env.BRAINSTORM_BASE_PATH),
+    proxyAuth: parseProxyAuth(),
   };
   const merged = { ...cfg, ...over };
   if (over.dataDir) {

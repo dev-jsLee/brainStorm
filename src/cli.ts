@@ -8,7 +8,7 @@ import { backup, restore } from './backup.js';
 import { loadConfig } from './config.js';
 import { generatePassphrase } from './crypto.js';
 import { openDb } from './db.js';
-import { installRows, migrateModule, REGISTRY, wantedModules, writeInstall } from './modules.js';
+import { installRows, migrateModule, visibleRegistry, wantedModules, writeInstall } from './modules.js';
 import { CLI_ACTOR, Store, type Principal } from './store.js';
 
 const USAGE = `brainstorm-admin <명령>
@@ -199,16 +199,27 @@ async function main() {
         break;
       case 'modules': {
         const rows = installRows(db);
+        // 보이는 모듈만(마스터 #3032) — BRAINSTORM_CUSTOM_MODULES 가 허용하지 않은 커스텀은 목록에도 없고 install 도 «모르는 모듈»
+        const REGISTRY = visibleRegistry(cfg.customModules);
         if (sub === 'list') {
-          const want = new Set(wantedModules(db, cfg.modules));
-          out(REGISTRY.map((m) => ({ id: m.id, version: m.manifest.version, installed: want.has(m.id), source: rows.has(m.id) ? 'db' : 'env' })));
+          const want = new Set(wantedModules(db, cfg.modules, REGISTRY));
+          out(
+            REGISTRY.map((m) => ({
+              id: m.id,
+              kind: m.manifest.kind ?? 'official',
+              ...(m.manifest.kind === 'custom' ? { visibility: m.manifest.visibility } : {}),
+              version: m.manifest.version,
+              installed: want.has(m.id),
+              source: rows.has(m.id) ? 'db' : 'env',
+            })),
+          );
           break;
         }
         if (sub !== 'install' && sub !== 'uninstall') throw new Error(USAGE);
         const id = need(rest[0], '<id>');
         const m = REGISTRY.find((x) => x.id === id);
         if (!m) throw new Error(`모르는 모듈 ${id} — 아는 것: ${REGISTRY.map((x) => x.id).join(', ')}`);
-        const was = new Set(wantedModules(db, cfg.modules)).has(m.id);
+        const was = new Set(wantedModules(db, cfg.modules, REGISTRY)).has(m.id);
         const on = sub === 'install';
         db.transaction(() => {
           if (on) migrateModule(db, m);

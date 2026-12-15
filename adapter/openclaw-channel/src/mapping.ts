@@ -155,19 +155,24 @@ export function buildPrompt(p: {
   rules?: 'inline' | 'omit';
 }): string {
   const L = p.lang;
-  const who = (id: string) => {
-    if (id === p.selfId) return t(L, 'prompt.self_prev');
+  const trig0 = p.newMessages.find((m) => m.seq === p.triggerSeq);
+  // 원인 글이 내 관찰 글이면(전달·끌어오기 아님) 스케쥴 모듈이 내 이름으로 올려 나를 깨운 정기 일감이다(마스터 #3066 · store.postMessage selfWake)
+  const selfWake = !p.forwarded && !p.pulled && trig0?.author_id === p.selfId && trig0.source_kind === 'observation';
+  const who = (id: string, seq?: number) => {
+    if (id === p.selfId) return t(L, selfWake && seq === p.triggerSeq ? 'prompt.self_schedule' : 'prompt.self_prev');
     const x = p.participants.get(id);
     if (!x) return id;
     return x.is_master ? masterName(x.name, L) : x.name;
   };
-  const trig = p.newMessages.find((m) => m.seq === p.triggerSeq);
+  const trig = trig0;
   const requested = !p.forwarded && !p.pulled && trig?.source_kind === 'request' && trig.author_id !== p.selfId;
   const head = [
     t(L, 'prompt.thread_head', { title: p.threadTitle, gen: p.generation }),
     requested
       ? t(L, 'prompt.intro_request', { who: who(trig!.author_id) })
-      : p.pulled
+      : selfWake
+        ? t(L, 'prompt.intro_schedule')
+        : p.pulled
         ? t(L, 'prompt.intro_pulled')
         : p.forwarded
           ? t(L, 'prompt.intro_forwarded')
@@ -188,7 +193,7 @@ export function buildPrompt(p: {
       m.reply_to_seq != null ? t(L, 'prompt.reply_to', { seq: m.reply_to_seq }) : '',
       m.quote_of_seq != null ? t(L, 'prompt.quote_of', { seq: m.quote_of_seq }) : '',
     ].filter(Boolean).map((x) => ` · ${x}`).join('');
-    return `${mark}#${m.seq} ${who(m.author_id)} · ${src}${rel}\n${m.body}${att}${tail}`;
+    return `${mark}#${m.seq} ${who(m.author_id, m.seq)} · ${src}${rel}\n${m.body}${att}${tail}`;
   });
   const carry = p.carry ? `${renderCarry(p.carry, L)}\n\n` : '';
   const pulled = p.pulled ? `${renderPulled(p.pulled, L)}\n\n` : '';

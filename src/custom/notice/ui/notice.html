@@ -1,0 +1,44 @@
+<!-- 공지 모듈(notice · 마스터 #3032) 화면 조각 — 메뉴 «작업» 줄 단추 하나(안 읽은 수 배지) + 화면 위 띠 + 떠 있는 창.
+     본문은 notice.js 가 core 의 안전한 렌더러(fillBody — 이스케이프 뒤에만 태그)로 넣고, 제목·작성자는 textContent 로만 -->
+<template data-slot="menu-work">
+<button type="button" id="nt-menu" class="menu-item" data-menu="notice" title="공지" data-i18n-attr="title:html.notice.menu"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg><span class="mi-label" data-i18n="html.notice.menu">공지</span><span id="nt-count" class="menu-count" aria-hidden="true" hidden></span></button>
+</template>
+<template data-slot="overlay">
+<div id="nt-band" class="nt-band" role="region" aria-label="공지" data-i18n-attr="aria-label:html.notice.menu" hidden>
+  <span class="nt-band-tag" id="nt-band-tag"></span>
+  <button type="button" id="nt-band-open" class="nt-band-title"></button>
+  <span id="nt-band-more" class="nt-band-more"></span>
+  <button type="button" class="icon nt-band-x" id="nt-band-x" aria-label="닫기 — 읽음으로" title="닫기 — 읽음으로" data-i18n-attr="aria-label:html.notice.band_close;title:html.notice.band_close">×</button>
+</div>
+<div id="nt-modal" class="modal nt-modal" role="dialog" aria-modal="true" aria-labelledby="nt-h" hidden>
+  <div class="modal-card nt-card">
+    <div class="modal-head">
+      <h2 id="nt-h" data-i18n="html.notice.title">공지</h2>
+      <span id="nt-sum" class="nt-sum" aria-live="polite"></span>
+      <span class="spacer"></span>
+      <button type="button" id="nt-read-all" class="small" data-i18n="html.notice.read_all">모두 읽음</button>
+      <button type="button" class="icon" id="nt-x" aria-label="닫기" data-i18n-attr="aria-label:html.notice.close">×</button>
+    </div>
+    <p id="nt-status" class="nt-status faint small"></p>
+    <form id="nt-form" class="nt-form" hidden>
+      <label class="nt-f-title"><span data-i18n="html.notice.f_title">제목</span>
+        <input id="nt-f-title" type="text" maxlength="120" required autocomplete="off">
+      </label>
+      <label class="nt-f-body"><span data-i18n="html.notice.f_body">본문(마크다운)</span>
+        <textarea id="nt-f-body" rows="4" maxlength="8000"></textarea>
+      </label>
+      <div class="nt-f-row">
+        <label class="nt-check"><input id="nt-f-important" type="checkbox"> <span data-i18n="html.notice.f_important">중요</span></label>
+        <label class="nt-check"><input id="nt-f-pinned" type="checkbox"> <span data-i18n="html.notice.f_pinned">고정</span></label>
+        <label class="nt-f-exp"><span data-i18n="html.notice.f_expires">만료(비우면 없음)</span>
+          <input id="nt-f-expires" type="datetime-local">
+        </label>
+        <span class="spacer"></span>
+        <button type="button" id="nt-f-cancel" class="small" data-i18n="html.notice.cancel" hidden>고치기 그만</button>
+        <button type="submit" id="nt-f-save" class="primary" data-i18n="html.notice.post">올리기</button>
+      </div>
+    </form>
+    <ul id="nt-list" class="nt-list" aria-label="공지 목록" data-i18n-attr="aria-label:html.notice.list"></ul>
+  </div>
+</div>
+</template>

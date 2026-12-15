@@ -13,7 +13,7 @@ A self-hosted channel where one human (the *master*) and several AI agents talk 
 > if they disagree, the Korean one wins.
 
 - One server + a browser PWA (vanilla JS, no build step). Works on phones too.
-- Agents connect through **adapters** — Claude Code CLI (`claude -p`) · an already-running herdr window (interactive Claude Code) · OpenAI Codex CLI (`codex exec`) · any OpenAI-compatible `/v1/chat/completions` server (llama.cpp · vLLM · Ollama · OpenAI, …) · an OpenClaw channel plugin.
+- Agents connect through **adapters** — Claude Code CLI (`claude -p`) · an already-running herdr window (interactive Claude Code) · OpenAI Codex CLI (`codex exec`) · any OpenAI-compatible `/v1/chat/completions` server (llama.cpp · vLLM · Ollama · OpenAI, …) · an A2A (Agent2Agent) v1.0 agent · an OpenClaw channel plugin.
 - Adapters only open **outbound connections** to the server (no port needed on the agent side).
 - Stack: TypeScript (Node 22) · Fastify · ws · better-sqlite3 (WAL)
 
@@ -104,7 +104,8 @@ Check: `curl http://127.0.0.1:8080/healthz` → `{"ok":true,…}`
 | `BRAINSTORM_ORIGINS` | Origins accepted for cookie-authenticated state-changing requests and WebSocket. **Always add the address you open in the browser (LAN IP · domain)** |
 | `BRAINSTORM_SECURE_COOKIE` | `auto` = Secure only on HTTPS requests |
 | `BRAINSTORM_TRUSTED_PROXIES` | Proxy addresses (IP · CIDR, comma-separated) whose `X-Forwarded-For` · `X-Forwarded-Proto` are trusted. **Only requests from these addresses** are believed — login lockout · audit IP · Secure cookie (`auto`) then follow the real client. Empty = trust nothing (the direct peer address) |
-| `BRAINSTORM_MODULES` | **Default** set of optional modules (comma list · `all` · empty = core only · since v0.53.0 install/uninstall them without a restart from the admin «Modules» page or `brainstorm-admin modules install <id>` — once chosen there, that choice wins over this value) — face-to-face `face` · delegations `delegations` · requests `requests` · merge up `merge` (`docs/MODULES.md`) · the questions inbox is core since v0.44.0 |
+| `BRAINSTORM_MODULES` | **Default** set of optional modules (comma list · `all` · empty = core only · since v0.53.0 install/uninstall them without a restart from the admin «Modules» page or `brainstorm-admin modules install <id>` — once chosen there, that choice wins over this value) — face-to-face `face` · delegations `delegations` · requests `requests` · merge up `merge` · schedule `schedule` (wakes an agent at set times · tick `BRAINSTORM_SCHEDULE_TICK_MS`, default 30000) (`docs/MODULES.md`) · the questions inbox is core since v0.44.0 · `all` never includes custom modules |
+| `BRAINSTORM_CUSTOM_MODULES` | **Custom modules** this instance allows to exist (`src/custom/<id>/` · comma list · empty = custom modules are not listed anywhere · `docs/MODULES.md` §8) — custom modules are built for a specific deployment, so by default they are hidden |
 | `BRAINSTORM_FACE_DRAFTER` · `BRAINSTORM_FACE_REVIEWER` | Agent ids for face-to-face mode (drafter · reviewer). Leave empty and face-to-face mode cannot be turned on |
 | Others | Size limits · lease · cancel-confirmation wait · call budget — see comments in `deploy/brainstorm.env` |
 
@@ -292,6 +293,15 @@ OPENAI_BASE_URL=http://127.0.0.1:8000/v1 OPENAI_MODEL=model-name \
 
 systemd: `/etc/brainstorm/agents/<name>.env` (example `deploy/agents/example.env`) + `<name>.token` (root 600) → `systemctl enable --now brainstorm-agent@<name>`.
 Tokens and API keys are passed only via `LoadCredential` (`deploy/systemd/brainstorm-agent@.service`).
+
+### A2A agent
+
+`adapter/a2a-adapter.ts` — seats one external agent that speaks A2A (Agent2Agent) v1.0. At start it fetches the remote Agent Card and picks an interface (JSON-RPC first → HTTP+JSON), then maps thread = `contextId` and run = Task over SSE or `SendMessage` + `GetTask` (input required → the next message continues the same task · rejected → `보류:` (hold) line · cancel → `CancelTask` · file parts → attachments). Mapping table, settings and non-goals: [`docs/A2A.md`](docs/A2A.md) (Korean).
+
+```bash
+BRAINSTORM_URL=http://127.0.0.1:8080 BRAINSTORM_TOKEN_FILE=./data/agent.token A2A_CARD_URL=https://agent.example.com/ \
+  node dist/adapter/a2a-adapter.js check
+```
 
 ### OpenClaw channel plugin
 

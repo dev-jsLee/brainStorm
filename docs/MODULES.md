@@ -17,7 +17,7 @@
 > **모듈은 이 저장소 안에서만 만든다.** 바깥 코드를 불러들이는 플러그인 적재(동적 import·외부 패키지 경로·마켓)는 만들지 않는다.
 > 사용자가 고르는 것은 «어느 모듈을 켤까»뿐이다 — **v0.53.0 부터 관리 화면 «모듈»(또는 `brainstorm-admin modules install <id>`)이 설치다**(마스터 #2098 · 다시 띄우지 않음). `BRAINSTORM_MODULES` 는 아직 한 번도 고르지 않은 모듈의 기본값으로 남았다.
 
-이 문서는 분리의 기준과 결과다. **v0.25.0 에 분리가 끝났다**(마스터 #1193·#1196·#1207·#1213): 모듈 넷(`face`·`delegations`·`requests`·`merge`)은 — v0.40.0 에 다섯째 `questions` 가 모듈로 섰다가 v0.44.0 에 core 로 들어갔다 — `src/modules/<id>/` 에 있고, `BRAINSTORM_MODULES` 에 없으면 안 붙는다.
+이 문서는 분리의 기준과 결과다. **v0.25.0 에 분리가 끝났다**(마스터 #1193·#1196·#1207·#1213): 공식 모듈(`face`·`delegations`·`requests`·`merge` · v0.65.0 에 `schedule`)은 — v0.40.0 에 다섯째 `questions` 가 모듈로 섰다가 v0.44.0 에 core 로 들어갔다 — `src/modules/<id>/` 에 있고, `BRAINSTORM_MODULES` 에 없으면 안 붙는다. v0.62.0 에 `guestreq`(손님 요청함 · 운영자 bs 전용)가 섰고, **v0.63.0 에 모듈이 공식/커스텀으로 갈렸다**(마스터 #3032 · 8절) — `guestreq` 는 커스텀(`src/custom/guestreq/`)으로 옮겼다.
 
 ## 1. 가르는 기준
 
@@ -46,7 +46,7 @@
 | 질문함 — 에이전트 질문지를 별도 창구로(v0.40.0 모듈 → **v0.44.0 core** · 마스터 #1873) · MCP 도구 셋(`ask_question`·`close_question`·`list_questions`) | `src/questions/` · `src/mcp.ts` · `public/questions.js` · 표는 장부 `module_migrations('questions', 1)` |
 | `→ 이름` 전달 버튼 · 메시지 전달 · `← 스레드` 끌어오기 | `parseHandoff` · `forwardMessage` · `parsePull` — 끝줄 규약과 그 버튼의 서버 쪽. 요청이 막힐 때의 되돌이도 이 버튼이라 빼면 대화 흐름이 끊긴다. **전달(forward)은 5단계에서 다시 보고 core 에 남겼다** |
 
-### 선택 모듈
+### 선택 모듈 — 공식(`src/modules/<id>/`)
 
 | id | 기능 | 표(마이그레이션) | 경로 | UI | core 에 닿는 곳 |
 |---|---|---|---|---|---|
@@ -54,6 +54,14 @@
 | `delegations` | 위임 대장 — 일감과 만질 범위 선점 | `delegations`·`claims`(12) | `/api/delegations*` 8 | `claims.js` | 참여자 비활성(853–940) · WS `delegation` 알림 |
 | `requests` | 에이전트 간 «요청»(`요청→`·`보류:`) · 짝 · 사슬 깊이 | `request_pairs`·`request_holds`(14) · `messages.source_kind='request'` | `/api/request-pairs` · holds | `app.js` 일부 | 완료 처리 안의 `parseRequest`·`parseHold`(2542·2574) |
 | `merge` | 하위 스레드를 상위로 합치기 | `thread_merges`(17) | `/api/threads/:id/merge` | `app.js` 일부 | 스레드 목록에서 합친 하위 빼기 · 맥락 |
+| `schedule` | 스케쥴 — 정한 시각(매일·평일·요일·N분마다)에 그 에이전트 이름·출처 관찰로 스레드에 글을 올려 깨움 · 일은 깨어난 에이전트가 함(v0.65.0 · 마스터 #3064·#3066) | `schedules`·`schedule_runs`(모듈 마이그레이션 `schedule` 1) | `/api/schedules*` 6 | `src/modules/schedule/ui/`(메뉴 «스케쥴» + 떠 있는 창 · 자리 `menu-work`·`overlay`) | `postMessage` 의 안쪽 길 `opts.selfWake` 하나(에이전트 자기 깨우기 · API 로는 못 탐) · 어댑터 프롬프트(원인 글이 자기 관찰 글이면 스케쥴 턴) · Store 칸 없음(`WeakMap`) · WS `schedules` |
+
+### 선택 모듈 — 커스텀(`src/custom/<id>/` · 8절)
+
+| id | 공개 | 기능 | 표(마이그레이션) | 경로 | UI | core 에 닿는 곳 |
+|---|---|---|---|---|---|---|
+| `notice` | public | 공지 — 운영자 bs(`BRAINSTORM_NOTICE_ROLE=publish` · 기본)에서 쓴 공지를 손님 bs(`subscribe`)가 키 붙은 피드로 끌어와 띄움(v0.64.0 · 마스터 #3032) · 손님 인스턴스 기본 설치 | `notices`·`notice_reads`·`notice_sync`(모듈 마이그레이션 `notice` 1) | `/api/notices*` 6 + 피드 `GET /api/notices/feed`(키 머리) | `src/custom/notice/ui/`(메뉴 «공지» + 화면 위 띠 + 떠 있는 창 · 자리 `menu-work`·`overlay`) | 없음 — `WeakMap<Store, …>` · 설정은 `store.cfg.moduleEnv` · WS `notices` 알림 타입 하나 |
+| `guestreq` | public | 손님 요청함 — 손님 bs 의 에이전트가 `request_host` 로 올린 기능·권한 요청을 운영자 bs 에 모아 보고 답함(v0.62.0 · 마스터 #3030) · **운영자 bs 전용** | `guest_requests`(모듈 마이그레이션 `guestreq` 1) | `/api/guest-requests*` 5 | `src/custom/guestreq/ui/`(메뉴 «요청함» + 떠 있는 창) | 없음 — Store 칸도 없다(모듈 안 `WeakMap<Store, …>`) · WS `guestreq` 알림 타입 하나 |
 
 이미 모듈식인 것: **어댑터**(`adapter/*` — 쓰는 것만 깐다) · **배포 도구**(`deploy/` · `bs-job`). 개발 도구(`design-kit`·`phase2-evidence`·`design-snapshots`)는 공개본에서 뺀다.
 
@@ -86,7 +94,7 @@ interface BrainstormModule {
   - 관리 화면 메뉴 «모듈»(마스터만): 모듈마다 카드(이름·설명·판·상태·정한 곳) + [설치]/[제거](제거는 확인창 «데이터는 남습니다»).
   - API(마스터 쿠키만 · 그 밖 403 · 감사 `module.install`·`module.uninstall`): `GET /api/modules` → `{modules:[{id, version, name, description, installed, source: db|env, changed_at, changed_by, tables_kept?}]}` · `POST /api/modules/:id/install` · `POST /api/modules/:id/uninstall` → `{ok, changed, module, modules}`(같은 상태면 `changed:false` · 감사 `noop`) · 모르는 id 404 `unknown_module`.
   - CLI: `brainstorm-admin modules list|install <id>|uninstall <id>` — DB 행만 바꾸고, 돌고 있는 서버가 5초마다 맞춘다(`ModuleHost.sync`).
-  - 상태는 표 `module_installs(module PK, installed, changed_at, changed_by)`(core 마이그레이션 23). **행이 있으면 행이 정답, 없으면 env `BRAINSTORM_MODULES`** 가 기본값(`face,delegations,…` 쉼표 · `all` · 비면 core 만 · 모르는 이름은 지금처럼 시작을 멈춘다) — 옛 설치와 `.111` 의 `all` 은 그대로 켜져 있다. 한 번 화면에서 고른 모듈은 env 를 바꿔도 행을 따른다.
+  - 상태는 표 `module_installs(module PK, installed, changed_at, changed_by)`(core 마이그레이션 23). **행이 있으면 행이 정답, 없으면 env `BRAINSTORM_MODULES`** 가 기본값(`face,delegations,…` 쉼표 · `all`(이름을 적어야 하는 `guestreq` 는 빠짐 — 7절) · 비면 core 만 · 모르는 이름은 지금처럼 시작을 멈춘다) — 옛 설치와 `.111` 의 `all` 은 그대로 켜져 있다. 한 번 화면에서 고른 모듈은 env 를 바꿔도 행을 따른다.
   - 어떻게: 모든 모듈의 경로를 늘 붙이고(`ModuleHost.mount` — 모듈마다 Fastify 하위 문맥 + `onRequest` 켜짐 검사), 설치 = 모듈 마이그레이션 + `attach`, 제거 = `detach`(Store 칸 null). 경로 핸들러는 `store.<칸>!` 을 부를 때마다 읽는다(붙일 때 잡아 두지 않는다). 바뀌면 WS `{t:'modules', modules}` → 열린 화면이 `/api/me` 를 다시 받아 단추·탭을 다시 그리고 연 대화를 다시 읽는다.
   - 살아 있는 집합을 보는 곳: `/api/me.modules` · MCP 도구 목록(`mountMcp` 이 부를 때마다) · claim 의 `request_rule`·`face`(Store 칸) — `cfg.modules` 는 이제 기본값으로만 읽는다.
 - 끄면: 경로 404 · 단추·탭 없음 · 표와 행은 그대로(다시 켜면 돌아온다). 끝줄 `요청→`·`보류:` 는 그냥 글이 되고 claim 의 `request_rule: false` 로 어댑터가 규약을 안 싣는다.
@@ -104,6 +112,10 @@ interface BrainstormModule {
 | 5 | `merge` · `forward` 는 core 로 판정 | v0.25.0 |
 | 6 | 설치/제거 1단계 — 매니페스트 · `module_installs`(마이그레이션 23) · 다시 띄우지 않는 설치 · `/api/modules` · 관리 화면 «모듈» · CLI `modules` (마스터 #2098) | v0.53.0 |
 | 7 | 2단계 첫 판 — 화면 손잡이(`window.bsModules.register`) · `/modules/<id>/…` · `face` 화면을 `src/modules/face/ui/` 로(face.js·마크업·css·i18n) · `src/face.ts` → `src/modules/face/rules.ts` · SW 모듈 조각 네트워크 우선 (마스터 #2098) | v0.54.0 |
+| 8 | 손님 요청함 `guestreq` — 첫 «이름을 적어야만 설치» 모듈(`EXPLICIT_ONLY`) · 화면 자리 `menu-work`·`overlay` (마스터 #3030) | v0.62.0 |
+| 9 | 공식/커스텀 가르기 — `src/custom/<id>/` · 매니페스트 `kind`·`visibility` · 허용 목록 `BRAINSTORM_CUSTOM_MODULES` · `EXPLICIT_ONLY` 를 커스텀 규칙으로 흡수 · `guestreq` 를 커스텀(public)으로 · 관리 화면 «공식»·«커스텀» 탭 · git-lay 가 private 커스텀을 자동으로 뺌 (마스터 #3032) | v0.63.0 |
+| 10 | 공지 `notice` — 커스텀 public · publish/subscribe 두 역할 · 피드 키 · 화면 위 띠 (마스터 #3032) | v0.64.0 |
+| 11 | 스케쥴 `schedule` — 공식 · 에이전트 명의·관찰 출처로 자기 깨우기(core `postMessage` 안쪽 길 `selfWake`) · 반복 계산 `rules.ts` · 서버 안 타이머 (마스터 #3064·#3066) | v0.65.0 |
 
 시험: `npm test` 는 기본이 core 만이고 모듈 시험은 `setup({ modules: [...] })` 로 켠다 · `test/modules.test.ts` 가 모듈마다 끔/켬을 본다. 화면은 `scripts/ui-smoke.mjs`(전부 켬) + `scripts/ui-smoke-core.mjs`(core 만) — `npm run test:ui` 가 둘 다 돈다.
 
@@ -193,6 +205,8 @@ export const xModule: BrainstormModule = {
 |---|---|---|
 | `convo-head` | 대화 머리 단추 줄(«상위로 합치기» 앞) · 좁은 화면 ⋯ 시트에도 이 안의 `button` 이 앞에 들어감 | face(«대면 모드») |
 | `convo-main` | 대화 칸 — 메시지 목록(`#messages`) 바로 뒤 | face(세 열 `#face`) |
+| `menu-work` | 주요 메뉴 «작업» 줄(«실행 상태» 뒤) — 안의 단추는 `.menu-item` 꼴을 쓰되 core 메뉴 처리(`data-menu` 이동)는 안 받는다 · 누름은 모듈이 건다 | guestreq(«요청함» · 배지 `.menu-count`) |
+| `overlay` | `body` 끝(확인 상자 앞) — 떠 있는 창(`.modal`) 자리 · 서랍·변형 안에 갇히지 않는다 | guestreq(`#gr-modal`) |
 
 자리 상자는 `display: contents` 라 조각이 그 줄·열의 칸이 된다. 새 자리가 필요하면 `index.html` 에 `.mod-slot` 하나 + 이 표 한 줄.
 
@@ -242,3 +256,30 @@ window.bsModules.register({
 - 다 돌린다: `npm test` · `npm run test:ui` · `npm run i18n:check` · (배치를 바꿨으면) `npm run test:layout`.
 - 판: 모듈 폴더만 고쳤으면 `[mod:<id>]` 머리 + 모듈 `manifest.version` 을 올린다. core 의 손잡이·자리를 더했으면 `[core]` 도.
 
+## 7. 이름을 적어야만 설치되는 모듈 (v0.62.0 → v0.63.0 에 8절로 흡수)
+
+v0.62.0 의 `EXPLICIT_ONLY`(`all` 에 안 들어가는 모듈 목록 · 그때 `guestreq` 하나)는 **v0.63.0 에 없앴다** — «`all` 에 안 들어감»은 이제 커스텀 모듈 전부의 규칙이다(8절). `all` = 공식 모듈 전부.
+
+## 8. 공식 모듈과 커스텀 모듈 (v0.63.0 · 마스터 #3032)
+
+> 마스터 #3032 — «이건 우리 시스템에만 있는 거기 때문에 공식 모듈이 아니라 커스텀 모듈로 분리하자. 즉, github에 올리되 bs 설치시에 보이지 않게 해달라는 거야.
+> 아예 모듈에 탭을 분리해서 공식 모듈과 커스텀 모듈을 나누자. 커스텀 모듈은 사용자가 직접 만든 모듈이 들어가는 거고, 공개/비공개 여부에 따라 github에 올릴지 말지를 정하는 거지.»
+
+| | 공식 | 커스텀 |
+|---|---|---|
+| 자리 | `src/modules/<id>/` · 등록은 `src/modules.ts` 의 `KNOWN_MODULES`·`REGISTRY` | `src/custom/<id>/` · **등록 없음 — 폴더 탐색**(`discoverCustom` · 서버가 뜰 때 `dist/src/custom/*/index.js`) |
+| 매니페스트 | `kind` 생략(= `official`) | `kind: 'custom'` + `visibility: 'public' \| 'private'` (빠지면 시작을 멈춘다) · id = 폴더 이름 · 공식 이름과 겹치면 멈춘다 |
+| 보이는가 | 늘 | **이 인스턴스가 env `BRAINSTORM_CUSTOM_MODULES`(쉼표)에 이름을 적었을 때만** — 없으면 `/api/modules`·관리 화면·`brainstorm-admin modules list` 에 안 나오고 install 은 404 `unknown_module`(CLI 는 «모르는 모듈»), 경로·`/modules/<id>/` 도 404. 모르는 이름은 시작을 멈춘다 |
+| `BRAINSTORM_MODULES=all` | 들어간다 | **안 들어간다** — 이름을 적는다(`all,notice`). 적어도 허용 목록에 없으면 안 붙는다 |
+| 켜는 길 | env · 관리 화면 · CLI | 허용 목록에 넣은 뒤 env 에 이름 · 관리 화면 «모듈 › 커스텀» [설치] · `brainstorm-admin modules install <id>` |
+| 카드 글자 | core 사전 `mod.<id>.name`·`.desc` | **자기 사전** `ui/i18n/<언어>.json` 의 `mod.<id>.name`·`.desc` — 서버가 `/api/modules` 의 `labels:{언어:{name,description}}` 로 실어 보낸다(비공개 모듈 이름이 공개 core 사전에 안 새게) |
+| 공개본(GitHub) | 들어간다 | `public` 은 다른 새 파일처럼 `git-lay share` 로 · **`private` 은 git-lay 가 매니페스트를 읽어 자동으로 뺀다**(미결정에도 안 뜨고, share 해 뒀거나 이미 공개였어도 다음 sync 에서 빠진다) |
+
+- «GitHub 에 올리되 설치 시 안 보이게»: 공개본을 받아 새로 깐 bs 는 `BRAINSTORM_CUSTOM_MODULES` 가 비어 있다 → public 커스텀 코드가 들어 있어도 아무 데도 안 보인다.
+- 공개본에는 private 폴더가 없다 — 그래서 등록부가 정적 import 가 아니라 폴더 탐색이다(없으면 건너뜀). `npm run build` 의 `copy-module-ui.mjs` 는 `src/custom/*/ui/` 도 복사하고, 소스에 없는 `dist/src/custom/<id>/` 는 지운다(옛 빌드가 남아 모듈로 잡히지 않게).
+- **커스텀 모듈은 `modules.js` 를 값으로 import 하지 않는다**(`import type` 만) — 폴더 탐색이 `modules.ts` 의 최상위 await 라 값 import 는 순환 대기가 된다. `store.js` 등 core 는 그대로 import 한다.
+- 커스텀 모듈이 자기 설정을 읽을 때는 `store.cfg.moduleEnv`(기본 `process.env` · 시험은 `setup({ moduleEnv })`) — core `Config` 에 칸을 늘리지 않는다.
+- 이 저장소 안의 한 폴더만 탐색한다 — 바깥 코드 적재·외부 패키지·마켓은 여전히 없다(머리의 마스터 결정).
+- 관리 화면 «모듈»: 탭 «공식»·«커스텀»(커스텀 수 배지) · 커스텀 카드에 «공개»/«비공개» 칩 · 허용된 커스텀이 없으면 «이 인스턴스에 허용된 커스텀 모듈 없음».
+- 새 커스텀 모듈: `src/custom/<id>/index.ts`(6절 꼴 + `kind`·`visibility`) · 카드 글자는 `ui/i18n` 에 · 시험은 `setup({ customModules: ['<id>'], modules: ['<id>'] })` · 등록 줄 없음. 판 머리 `[mod:<id>]`.
+- 시험: `test/custom-modules.test.ts`(탐색·허용 목록·`all`·API·CLI) · `test/git-lay.test.ts`(private 자동 제외).

@@ -1,0 +1,43 @@
+/* 손님 요청함 모듈(guestreq · 마스터 #3030) — 설치돼 있을 때만 /modules/guestreq/guestreq.css 로 붙는다 */
+#gr-menu { position: relative; }
+.gr-card { width: min(980px, 100%); height: min(720px, calc(100% - 32px)); max-height: none; overflow: hidden; }
+.gr-filters { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; font-size: 13px; }
+.gr-filters label { display: flex; gap: 6px; align-items: center; }
+.gr-sum { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+.gr-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px; }
+.gr-body:not(.has-detail) { grid-template-columns: minmax(0, 1fr); }
+.gr-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; border-top: 1px solid var(--line); }
+.gr-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 6px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.gr-row:hover, .gr-row:focus-visible { background: var(--active); outline: none; }
+.gr-row[aria-selected="true"] { background: var(--active); }
+.gr-row .gr-id { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.gr-row .gr-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gr-row .gr-sub { grid-column: 2 / 4; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gr-chip { font-size: 11.5px; padding: 1px 8px; border-radius: 9px; border: 1px solid var(--line); white-space: nowrap; align-self: start; }
+.gr-chip[data-st="접수"] { border-color: var(--accent); color: var(--accent-700); }
+.gr-chip[data-st="보류"] { border-color: var(--warn, #b7791f); color: var(--warn, #b7791f); }
+.gr-chip[data-st="반려"] { color: var(--muted); }
+.gr-chip[data-st="완료"], .gr-chip[data-st="승인"] { background: var(--active); }
+.gr-kind { font-size: 11px; font-family: var(--mono); color: var(--muted); }
+.gr-empty { padding: 16px 6px; color: var(--muted); }
+.gr-detail { overflow-y: auto; min-height: 0; padding: 0 2px 8px; border-top: 1px solid var(--line); }
+.gr-detail h3 { margin: 6px 0 10px; font-size: 18px; overflow-wrap: anywhere; }
+.gr-back { display: none; margin-top: 8px; }
+.gr-d-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+.gr-d-label { font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+.gr-d-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; }
+.gr-d-owner { border-left: 2px solid var(--line); padding-left: 10px; }
+.gr-form { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: end; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.gr-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.gr-form .gr-a-text { flex: 1; min-width: 200px; }
+.gr-form input { width: 100%; }
+@media (max-width: 760px) {
+  .gr-card { height: calc(100% - 16px); padding: 16px 14px 14px; }
+  .gr-modal { padding: 8px; }
+  .gr-body, .gr-body.has-detail { grid-template-columns: minmax(0, 1fr); }
+  .gr-body.has-detail .gr-list { display: none; }
+  .gr-back { display: inline-block; }
+  .gr-detail { border-top: none; }
+  .gr-form { flex-direction: column; align-items: stretch; }
+  .gr-sum { margin-left: 0; width: 100%; }
+}

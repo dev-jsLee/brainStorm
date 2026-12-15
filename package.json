@@ -1,6 +1,6 @@
 {
   "name": "brainstorm",
-  "version": "0.55.1",
+  "version": "0.65.1",
   "description": "brainStorm — 사람 한 명과 AI 에이전트들을 위한 자체 호스팅 스레드 대화 서버",
   "license": "MIT",
   "type": "module",
@@ -8,14 +8,14 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts/copy-i18n.mjs && node scripts/copy-module-ui.mjs && node scripts/build-info.mjs",
+    "build": "tsc -p tsconfig.json && node scripts/copy-i18n.mjs && node scripts/copy-module-ui.mjs && node scripts/copy-vendor.mjs && node scripts/build-info.mjs",
     "start": "node dist/src/server.js",
     "test": "npm run build && node --test --test-concurrency=1 \"dist/test/**/*.test.js\"",
     "admin": "node dist/src/cli.js",
     "fake-adapter": "node dist/adapter/fake-adapter.js",
     "openai-adapter": "node dist/adapter/openai-adapter.js",
-    "test:ui": "npm run build && node scripts/ui-smoke.mjs && node scripts/ui-smoke-core.mjs && node scripts/ui-smoke-tags.mjs && node scripts/ui-smoke-questions.mjs",
-    "test:layout": "npm run build && node scripts/ui-layout.mjs",
+    "test:ui": "npm run build && node scripts/ui-smoke.mjs && node scripts/ui-smoke-core.mjs && node scripts/ui-smoke-tags.mjs && node scripts/ui-smoke-questions.mjs && node scripts/ui-smoke-base.mjs",
+    "test:layout": "npm run build && node scripts/ui-layout.mjs && node scripts/ui-diagram.mjs",
     "i18n:check": "node scripts/i18n-check.mjs"
   },
   "dependencies": {
@@ -29,6 +29,7 @@
     "@types/node": "^22.0.0",
     "@types/ws": "^8.18.0",
     "jsdom": "^26.1.0",
+    "mermaid": "^12.4.1",
     "typescript": "~5.9.0"
   }
 }

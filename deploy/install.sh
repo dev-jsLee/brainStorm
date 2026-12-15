@@ -44,6 +44,10 @@ install -m 644 deploy/systemd/brainstorm-backup.timer /etc/systemd/system/
 # 에이전트 어댑터 템플릿 — 유닛만 깐다. 인스턴스는 켜지 않는다(README «에이전트 붙이기»)
 put 644 deploy/systemd/brainstorm-agent@.service /etc/systemd/system/brainstorm-agent@.service
 install -d -o root -g root -m 700 /etc/brainstorm/agents
+# 계정별 인스턴스(마스터 #2900) — 템플릿·명령만 깐다. 인스턴스는 brainstorm-user up 이 세운다(그때까지 아무것도 안 돈다)
+install -m 755 deploy/bin/brainstorm-user /usr/local/bin/brainstorm-user
+put 644 deploy/systemd/brainstorm-user@.service /etc/systemd/system/brainstorm-user@.service
+install -d -o root -g root -m 755 /etc/brainstorm/users /var/lib/brainstorm-users
 systemctl daemon-reload
 
 # 첫 설치: 마스터 등록 + 초기 패스프레이즈를 root 전용 파일로 (화면에 안 찍는다)
@@ -69,8 +73,8 @@ chmod 640 /var/lib/brainstorm/brainstorm.db* 2>/dev/null || true
 
 systemctl enable brainstorm.service brainstorm-backup.timer
 systemctl restart brainstorm.service
-# 켜져 있는 에이전트 어댑터는 새 코드로 다시 띄운다(없으면 아무것도 안 한다)
-for u in $(systemctl list-units --plain --no-legend --state=active 'brainstorm-agent@*.service' | awk '{print $1}'); do
+# 켜져 있는 에이전트 어댑터·계정별 인스턴스는 새 코드로 다시 띄운다(없으면 아무것도 안 한다)
+for u in $(systemctl list-units --plain --no-legend --state=active 'brainstorm-agent@*.service' 'brainstorm-user@*.service' | awk '{print $1}'); do
   systemctl restart "$u"
 done
 systemctl start brainstorm-backup.timer

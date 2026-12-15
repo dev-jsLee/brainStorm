@@ -13,6 +13,12 @@
       "en": "agent"
     },
     {
+      "id": "guest",
+      "ko": "손님",
+      "en": "guest",
+      "note": "Someone outside who runs their own per-account instance (계정별 인스턴스) — the owner of a guest instance, not the operator's master. Use «손님» in Korean, never «사용자» (master #3032)."
+    },
+    {
       "id": "participant",
       "ko": "참여자",
       "en": "participant",
@@ -268,6 +274,12 @@
       "ko": "예산",
       "en": "budget",
       "note": "Call budget / token budget."
+    },
+    {
+      "id": "schedule",
+      "ko": "스케쥴",
+      "en": "schedule",
+      "note": "Official module: at set times posts a recurring task under the target agent's own name (source observation) to wake it. Spelled 스케쥴 by the master's choice."
     }
   ]
 }

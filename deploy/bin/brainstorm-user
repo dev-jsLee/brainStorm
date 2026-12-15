@@ -1,0 +1,168 @@
+#!/bin/bash
+# brainStorm 계정별 인스턴스(마스터 #2900 · bs.jslee7518.com/<계정>) — root 로 돈다. install.sh 가 /usr/local/bin 에 깐다.
+#
+#   brainstorm-user up SLUG --owner 신원값 [--name 표시이름]   세우기·다시 켜기(여러 번 돌려도 된다)
+#   brainstorm-user down SLUG                                  끄기 — 서비스만 멈춘다. 데이터·설정은 남긴다
+#   brainstorm-user status [--json]                            인스턴스마다 주소·포트·주인·도는지·판·용량
+#
+# 인스턴스 하나 = 리눅스 계정 bsu-SLUG · 데이터 /var/lib/brainstorm-users/SLUG(750 · DB·첨부·백업) · 설정 /etc/brainstorm/users/SLUG.env
+#   · 포트 127.0.0.1:PORT(8101~ 빈 것 · 한 번 정하면 설정 파일에 남아 안 바뀐다) · 유닛 brainstorm-user@SLUG(자원 상한은 유닛).
+# 기준 경로 /SLUG · 앞단 신원 머리 x-bs-user 값이 --owner 와 같을 때만 마스터로 들어간다(앞단 nginx 가 Authentik 로 확인해 붙인다).
+# 첫 기동 전에 마스터를 만들고 초기 패스프레이즈를 /etc/brainstorm/users/SLUG.passphrase(root 600)에 둔다(앞단이 죽었을 때의 예비 길).
+# 지우는 명령은 없다 — 데이터 삭제는 마스터 몫(docs/internal/README.md «계정별 인스턴스»).
+#
+# 공통 기본값(BSU_DEFAULTS · 기본 /etc/brainstorm/users.env): BSU_ORIGINS · BSU_MODULES · BSU_LANG · BSU_CUSTOM_MODULES(커스텀 허용 목록)
+#   · BSU_NOTICE_ROLE(기본 subscribe) · BSU_NOTICE_FEED(운영자 bs 피드 주소) · BSU_NOTICE_KEY_FILE — 다시 up 하면 새 기본값으로 설정 파일을 다시 쓴다(서비스 재시작은 따로).
+# 시험용: BSU_ETC · BSU_DATA · BSU_PORT_MIN · BSU_PORT_MAX · BSU_DEFAULTS 로 자리를 바꾸고, BSU_DRY=1 이면 시스템 명령(useradd·systemctl·init)을 안 부른다.
+set -euo pipefail
+umask 027
+
+ETC=${BSU_ETC:-/etc/brainstorm/users}
+DATA=${BSU_DATA:-/var/lib/brainstorm-users}
+PORT_MIN=${BSU_PORT_MIN:-8101}
+PORT_MAX=${BSU_PORT_MAX:-8199}
+DEFAULTS=${BSU_DEFAULTS:-/etc/brainstorm/users.env}   # 모든 인스턴스 공통(ORIGINS 등) — 없으면 아래 기본값
+DRY=${BSU_DRY:-0}
+NODE=$(command -v node || true)   # init 때만 쓴다 — 없으면 거기서 멈춘다
+
+die() { echo "brainstorm-user: $*" >&2; exit "${2:-2}"; }
+# 계정 이름 bsu-SLUG 가 32자를 넘지 않게 28자까지 · 영소문자·숫자·하이픈 · 하이픈으로 시작·끝나지 않음
+valid_slug() { [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,26}[a-z0-9])?$ ]] && [[ "$1" != *--* ]]; }
+envget() { sed -n "s/^$2=//p" "$1" | tail -1; }
+
+cmd=${1:-}; shift || true
+case "$cmd" in
+  up)
+    slug=${1:-}; shift || true
+    valid_slug "$slug" || die "SLUG 은 영소문자·숫자·하이픈 1~28자: '$slug'"
+    owner='' name=''
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --owner) owner=${2:-}; shift 2 ;;
+        --name) name=${2:-}; shift 2 ;;
+        *) die "모르는 인자: $1" ;;
+      esac
+    done
+    [[ "$owner" =~ ^[A-Za-z0-9._@+-]{1,128}$ ]] || die "--owner 는 앞단 신원값(Authentik uid 등 · 1~128자 · 영숫자 . _ @ + -)"
+    name=$(printf '%s' "${name:-$slug}" | tr -d '\000-\037"\\$`' | cut -c1-60)
+    [ -n "$name" ] || name=$slug
+    install -d -m 755 "$ETC" "$DATA"
+    envf="$ETC/$slug.env"
+    if [ -f "$envf" ]; then
+      old=$(envget "$envf" BRAINSTORM_PROXY_AUTH_USER)
+      [ "$old" = "$owner" ] || die "$slug 은 다른 주인의 자리다 — 주인을 바꾸지 않는다(지금 주인 값과 다름)" 4
+      port=$(envget "$envf" BRAINSTORM_LISTEN); port=${port##*:}
+    else
+      used=" $( (cat "$ETC"/*.env 2>/dev/null || true) | sed -n 's/^BRAINSTORM_LISTEN=.*:\([0-9]*\)$/\1/p' | tr '\n' ' ') "
+      port=''
+      for ((p = PORT_MIN; p <= PORT_MAX; p++)); do
+        [[ "$used" == *" $p "* ]] && continue
+        if [ "$DRY" != 1 ] && ss -Hltn "sport = :$p" 2>/dev/null | grep -q .; then continue; fi
+        port=$p; break
+      done
+      [ -n "$port" ] || die "빈 포트가 없다($PORT_MIN~$PORT_MAX)" 5
+    fi
+    origins=https://bs.jslee7518.com modules='' lang=ko
+    # 커스텀 모듈 허용 목록 · 공지 모듈(손님은 subscribe — 운영자 bs 피드를 127.0.0.1 로 끌어온다 · 마스터 #3032)
+    custom='' notice_role=subscribe notice_feed='' notice_key=''
+    if [ -f "$DEFAULTS" ]; then
+      v=$(envget "$DEFAULTS" BSU_ORIGINS); [ -n "$v" ] && origins=$v
+      v=$(envget "$DEFAULTS" BSU_MODULES); modules=$v
+      v=$(envget "$DEFAULTS" BSU_LANG); [ -n "$v" ] && lang=$v
+      v=$(envget "$DEFAULTS" BSU_CUSTOM_MODULES); custom=$v
+      v=$(envget "$DEFAULTS" BSU_NOTICE_ROLE); [ -n "$v" ] && notice_role=$v
+      v=$(envget "$DEFAULTS" BSU_NOTICE_FEED); notice_feed=$v
+      v=$(envget "$DEFAULTS" BSU_NOTICE_KEY_FILE); notice_key=$v
+    fi
+    # 공통 기본값도 설정 파일에 그대로 들어가므로 글자를 좁힌다(줄·따옴표·$ 가 못 들어감)
+    [[ "$modules" =~ ^[a-z0-9,_-]*$ ]] || die "$DEFAULTS BSU_MODULES 는 모듈 이름 쉼표 목록: '$modules'"
+    [[ "$custom" =~ ^[a-z0-9,_-]*$ ]] || die "$DEFAULTS BSU_CUSTOM_MODULES 는 모듈 이름 쉼표 목록: '$custom'"
+    [[ "$notice_role" =~ ^(publish|subscribe)$ ]] || die "$DEFAULTS BSU_NOTICE_ROLE 은 publish | subscribe: '$notice_role'"
+    [[ "$notice_feed" =~ ^(https?://[A-Za-z0-9.:/_-]+)?$ ]] || die "$DEFAULTS BSU_NOTICE_FEED 는 http(s) 주소: '$notice_feed'"
+    [[ "$notice_key" =~ ^(/[A-Za-z0-9._/-]+)?$ ]] || die "$DEFAULTS BSU_NOTICE_KEY_FILE 은 절대 경로: '$notice_key'"
+    user="bsu-$slug"
+    tmp=$(mktemp "$ETC/.$slug.XXXXXX")
+    cat >"$tmp" <<EOF
+# brainstorm-user 가 쓴다 — 손으로 고쳐도 되지만 주인(BRAINSTORM_PROXY_AUTH_USER)·포트는 바꾸지 않는다
+BRAINSTORM_DATA_DIR=$DATA/$slug
+BRAINSTORM_LISTEN=127.0.0.1:$port
+BRAINSTORM_BASE_PATH=/$slug
+BRAINSTORM_ORIGINS=$origins
+BRAINSTORM_SECURE_COOKIE=always
+BRAINSTORM_TRUSTED_PROXIES=127.0.0.1
+BRAINSTORM_PROXY_AUTH_HEADER=x-bs-user
+BRAINSTORM_PROXY_AUTH_USER=$owner
+BRAINSTORM_MASTER_NAME="$name"
+BRAINSTORM_MODULES=$modules
+BRAINSTORM_CUSTOM_MODULES=$custom
+BRAINSTORM_NOTICE_ROLE=$notice_role
+BRAINSTORM_NOTICE_FEED=$notice_feed
+BRAINSTORM_NOTICE_KEY_FILE=$notice_key
+BRAINSTORM_LANG=$lang
+BRAINSTORM_LOG_LEVEL=warn
+EOF
+    chmod 640 "$tmp"
+    if [ "$DRY" != 1 ]; then
+      id "$user" >/dev/null 2>&1 || useradd --system --home-dir "$DATA/$slug" --no-create-home --shell /usr/sbin/nologin "$user"
+      chgrp "$user" "$tmp"
+    fi
+    mv "$tmp" "$envf"
+    if [ "$DRY" != 1 ]; then
+      install -d -o "$user" -g "$user" -m 750 "$DATA/$slug" "$DATA/$slug/attachments" "$DATA/$slug/backups"
+      [ -n "$NODE" ] || die "node 가 PATH 에 없다" 6
+      pass="$ETC/$slug.passphrase"
+      if [ ! -s "$pass" ]; then
+        out=$(mktemp "$ETC/.$slug.pass.XXXXXX"); chmod 600 "$out"
+        set +e
+        runuser -u "$user" -- env -i PATH=/usr/bin:/bin bash -c 'set -a; . "$1"; set +a; exec "$2" /opt/brainstorm/dist/src/cli.js init' _ "$envf" "$NODE" >"$out"
+        rc=$?
+        set -e
+        if [ $rc -eq 0 ]; then mv "$out" "$pass"; elif [ $rc -eq 3 ]; then rm -f "$out"; else rm -f "$out"; die "init 실패 rc=$rc" 6; fi
+      fi
+      systemctl enable --now "brainstorm-user@$slug.service" >/dev/null 2>&1
+      systemctl is-active -q "brainstorm-user@$slug.service" || die "brainstorm-user@$slug 가 안 떴다 — journalctl -u brainstorm-user@$slug" 7
+    fi
+    echo "up $slug port=$port"
+    ;;
+  down)
+    slug=${1:-}
+    valid_slug "$slug" || die "SLUG 은 영소문자·숫자·하이픈 1~28자: '$slug'"
+    [ -f "$ETC/$slug.env" ] || die "$slug 인스턴스가 없다" 3
+    [ "$DRY" = 1 ] || systemctl disable --now "brainstorm-user@$slug.service" >/dev/null 2>&1
+    echo "down $slug (데이터 남김: $DATA/$slug)"
+    ;;
+  status|list)
+    json=0; [ "${1:-}" = --json ] && json=1
+    rows=()
+    for f in "$ETC"/*.env; do
+      [ -e "$f" ] || continue
+      slug=$(basename "$f" .env)
+      valid_slug "$slug" || continue
+      port=$(envget "$f" BRAINSTORM_LISTEN); port=${port##*:}
+      owner=$(envget "$f" BRAINSTORM_PROXY_AUTH_USER)
+      name=$(envget "$f" BRAINSTORM_MASTER_NAME); name=${name#\"}; name=${name%\"}
+      enabled=false active=false version='' bytes=0
+      if [ "$DRY" != 1 ]; then
+        systemctl is-enabled -q "brainstorm-user@$slug.service" 2>/dev/null && enabled=true
+        systemctl is-active -q "brainstorm-user@$slug.service" 2>/dev/null && active=true
+        if [ $active = true ]; then
+          version=$(curl -fsS -m 2 "http://127.0.0.1:$port/$slug/healthz" 2>/dev/null | sed -n 's/.*"version":"\([^"]*\)".*/\1/p') || version=''
+        fi
+        bytes=$(du -sb "$DATA/$slug" 2>/dev/null | cut -f1) || bytes=0
+      fi
+      if [ $json = 1 ]; then
+        rows+=("$(printf '{"slug":"%s","path":"/%s/","port":%s,"owner":"%s","name":"%s","enabled":%s,"active":%s,"version":"%s","bytes":%s}' \
+          "$slug" "$slug" "${port:-0}" "$owner" "$name" "$enabled" "$active" "$version" "${bytes:-0}")")
+      else
+        printf '%-20s /%s/  port=%s  enabled=%s active=%s v=%s  %s bytes  owner=%s\n' "$slug" "$slug" "$port" "$enabled" "$active" "${version:--}" "${bytes:-0}" "$owner"
+      fi
+    done
+    if [ $json = 1 ]; then
+      ( IFS=,; printf '{"instances":[%s]}\n' "${rows[*]-}" )
+    fi
+    ;;
+  *)
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2
+    exit 2
+    ;;
+esac

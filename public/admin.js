@@ -6,6 +6,7 @@
 /** 작업 유형 → 화면 문구 */
 const AUDIT_ACTION = {
   'auth.login': t('admin.action.auth.login'),
+  'auth.proxy': t('admin.action.auth.proxy'),
   'auth.token': t('admin.action.auth.token'),
   'credential.create': t('admin.action.credential.create'),
   'credential.revoke': t('admin.action.credential.revoke'),
@@ -46,6 +47,7 @@ const AUDIT_ACTION = {
   'connections.view': t('admin.action.connections.view'),
   'agents.view': t('admin.action.agents.view'),
   'agents.model': t('admin.action.agents.model'),
+  'participant.card': t('admin.action.participant.card'),
   'attachment.add': t('admin.action.attachment.add'),
   'attachment.read': t('admin.action.attachment.read'),
   'adapter.claim': t('admin.action.adapter.claim'),
@@ -515,6 +517,7 @@ function renderConnections() {
           [t('admin.main_room'), a.room_member ? t('admin.member') : el('span', { class: 'alertish' }, t('admin.not_member_left'))],
           [t('admin.readable_threads'), t('admin.n_threads', { n: a.threads })],
           [t('admin.model'), modelField(a)],
+          [t('admin.card'), cardField(a)],
           [t('admin.runs'), a.runs.last_at ? t('admin.runs_summary', { active: a.runs.active, ago: rel(a.runs.last_at), state: a.runs.last_state ? `(${STATE[a.runs.last_state] ?? a.runs.last_state})` : '' }) : t('admin.runs_none')],
           [
             t('admin.last_denied'),
@@ -551,6 +554,53 @@ function renderConnections() {
           : el('p', { class: 'muted small' }, t('admin.no_tokens')),
       );
     }),
+  );
+}
+/** 자기소개 칸(v0.56.0 · 마스터 #2297 · A2A Agent Card 꼴) — 설명 한 단락 + 할 줄 아는 일(한 줄에 하나: id | 이름 | 설명 | 태그, 태그) */
+function skillsToLines(skills) {
+  return (skills ?? []).map((k) => [k.id, k.name, k.description ?? '', (k.tags ?? []).join(', ')].join(' | ').replace(/( \| )+$/, '')).join('\n');
+}
+function linesToSkills(text) {
+  return text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      const [id, name, description, tags] = l.split('|').map((x) => x.trim());
+      const k = { id, name: name || id };
+      if (description) k.description = description;
+      const tg = (tags ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+      if (tg.length) k.tags = tg;
+      return k;
+    });
+}
+function cardField(a) {
+  const n = a.skills?.length ?? 0;
+  const summary = a.description || n ? `${a.description ? a.description.split('\n')[0].slice(0, 80) : t('admin.card_no_desc')} · ${t('admin.card_skills_n', { n })}` : t('admin.card_empty');
+  const desc = el('textarea', { class: 'ag-card-desc', rows: '3', maxlength: '2000', 'aria-label': t('admin.card_desc_for', { name: a.name }), placeholder: t('admin.card_desc_ph') });
+  desc.value = a.description ?? '';
+  const skills = el('textarea', { class: 'ag-card-skills', rows: String(Math.min(8, Math.max(3, n + 1))), 'aria-label': t('admin.card_skills_for', { name: a.name }), placeholder: t('admin.card_skills_ph') });
+  skills.value = skillsToLines(a.skills);
+  const save = async () => {
+    try {
+      const r = await api('PUT', `/api/participants/${encodeURIComponent(a.id)}/card`, { description: desc.value.trim() || null, skills: linesToSkills(skills.value) });
+      if (r?.participant && S.participants?.has(a.id)) S.participants.set(a.id, r.participant); // 수신 칩 툴팁이 새로 고침 없이 따른다
+      announce(t('admin.card_saved', { name: a.name }));
+    } catch (e) {
+      await notify(t('admin.card_failed'), e.message);
+    }
+    await loadConnections();
+  };
+  return el(
+    'details',
+    { class: 'ag-card-edit' },
+    el('summary', { class: 'small' }, summary),
+    el('label', { class: 'small faint' }, t('admin.card_desc')),
+    desc,
+    el('label', { class: 'small faint' }, t('admin.card_skills')),
+    skills,
+    el('div', { class: 'faint small' }, t('admin.card_hint')),
+    el('button', { type: 'button', class: 'small-btn nowrap', onclick: save }, t('admin.model_save')),
   );
 }
 /** 모델 칸(2026-11-04) — 마스터가 정한 값 · 비우면 어댑터 기본값 · 다음 호출부터. 런타임별 추천은 datalist */
@@ -927,29 +977,53 @@ async function loadModules() {
     })
     .catch(() => {});
 }
+/** 카드 이름·설명 — 공식은 core 사전 키 · 커스텀은 서버가 실어 보낸 자기 사전 글자(labels · 마스터 #3032) */
+function modLabel(m, k) {
+  const l = m.labels?.[I18N.lang] ?? m.labels?.ko;
+  return l?.[k] || t(m[k]);
+}
+function setModTab(tab) {
+  S.mdTab = tab;
+  for (const b of document.querySelectorAll('[data-md-tab]')) {
+    const on = b.dataset.mdTab === tab;
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+  }
+  $('md-list').setAttribute('aria-labelledby', `md-tab-${tab}`);
+  renderModules();
+}
 function renderModules() {
-  const list = S.mods;
-  if (!list) return;
-  if (!list.length) return $('md-list').replaceChildren(el('p', { class: 'muted' }, t('admin.md.none')));
+  const all = S.mods;
+  if (!all) return;
+  const tab = S.mdTab ?? 'official';
+  const custom = all.filter((m) => m.kind === 'custom');
+  $('md-custom-n').textContent = String(custom.length);
+  $('md-custom-n').hidden = !custom.length;
+  $('md-tab-note').textContent = tab === 'custom' ? t('admin.md.custom_note') : t('admin.md.official_note');
+  const list = all.filter((m) => (m.kind === 'custom' ? 'custom' : 'official') === tab);
+  if (!list.length) return $('md-list').replaceChildren(el('p', { class: 'muted md-empty' }, tab === 'custom' ? t('admin.md.no_custom') : t('admin.md.none')));
   $('md-list').replaceChildren(
     ...list.map((m) =>
       el(
         'section',
-        { class: `dcard md-card${m.installed ? ' on' : ''}`, 'data-module': m.id },
+        { class: `dcard md-card${m.installed ? ' on' : ''}`, 'data-module': m.id, 'data-kind': m.kind ?? 'official' },
         el(
           'div',
           { class: 'ag-head md-head' },
           el('span', { class: `dot${m.installed ? ' on' : ''}`, 'aria-hidden': 'true' }),
-          el('h3', { class: 'nowrap' }, t(m.name)),
+          el('h3', { class: 'nowrap' }, modLabel(m, 'name')),
           el('code', { class: 'faint nowrap' }, m.id),
           el('span', { class: 'pill nowrap md-ver' }, `v${m.version}`),
+          m.kind === 'custom'
+            ? el('span', { class: `pill nowrap md-vis md-vis-${m.visibility}`, title: t(`admin.md.vis_${m.visibility}_title`) }, t(`admin.md.vis_${m.visibility}`))
+            : '',
           el('span', { class: `pill nowrap md-state${m.installed ? ' ag-seen' : ''}` }, m.installed ? t('admin.md.installed') : t('admin.md.not_installed')),
           el('span', { class: 'spacer' }),
           m.installed
             ? el('button', { type: 'button', class: 'danger small-btn md-toggle', onclick: () => toggleModule(m, false) }, t('admin.md.uninstall'))
             : el('button', { type: 'button', class: 'primary small-btn md-toggle', onclick: () => toggleModule(m, true) }, t('admin.md.install')),
         ),
-        el('p', { class: 'small md-desc' }, t(m.description)),
+        el('p', { class: 'small md-desc' }, modLabel(m, 'description')),
         el(
           'p',
           { class: 'faint small md-src' },
@@ -964,13 +1038,13 @@ function renderModules() {
 }
 async function toggleModule(m, install) {
   if (!install) {
-    const ok = await ask({ title: t('admin.md.uninstall_title', { name: t(m.name) }), text: t('admin.md.uninstall_text'), ok: t('admin.md.uninstall'), danger: true });
+    const ok = await ask({ title: t('admin.md.uninstall_title', { name: modLabel(m, 'name') }), text: t('admin.md.uninstall_text'), ok: t('admin.md.uninstall'), danger: true });
     if (!ok) return;
   }
   $('md-status').textContent = t('admin.md.working');
   try {
     const r = await api('POST', `/api/modules/${encodeURIComponent(m.id)}/${install ? 'install' : 'uninstall'}`);
-    const msg = install ? t('admin.md.installed_done', { name: t(m.name) }) : t('admin.md.uninstalled_done', { name: t(m.name) });
+    const msg = install ? t('admin.md.installed_done', { name: modLabel(m, 'name') }) : t('admin.md.uninstalled_done', { name: modLabel(m, 'name') });
     $('md-status').textContent = msg;
     announce(msg);
     applyModules(r.modules);
@@ -1010,6 +1084,15 @@ function initAdmin() {
   $('au-reload').addEventListener('click', () => loadAudit());
   $('ag-reload').addEventListener('click', () => loadConnections());
   $('md-reload').addEventListener('click', () => loadModules());
+  for (const b of document.querySelectorAll('[data-md-tab]')) b.addEventListener('click', () => setModTab(b.dataset.mdTab));
+  // 탭 줄 화살표 이동(WAI-ARIA tabs)
+  document.querySelector('.md-tabs')?.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const next = S.mdTab === 'custom' ? 'official' : 'custom';
+    setModTab(next);
+    $(`md-tab-${next}`).focus();
+  });
   $('ag-hide-revoked').addEventListener('change', (e) => {
     store(AG_HIDE_KEY, e.target.checked ? '1' : '0');
     renderConnections();

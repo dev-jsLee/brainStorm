@@ -244,6 +244,151 @@ function fillBody(body, text, plain) {
   body.classList.toggle('md', !plain);
   body.innerHTML = plain ? renderPlain(text) : renderBody(text); // 둘 다 이스케이프 후에만 태그를 넣는다
   if (!plain) for (const pre of body.querySelectorAll('pre')) addCodeCopy(pre);
+  if (!plain) wireDiagrams(body);
+}
+/** 다이어그램(마스터 #2921·#2924 · 비전 #2923): ```mermaid · ```flowchart 블록을 그림으로.
+ *  원문은 그대로 저장하고 화면에서만 그린다. 안전: securityLevel strict · htmlLabels 끔(순수 SVG 글자) · 결과 SVG 는
+ *  <img src="data:…"> 로만 넣는다 — 그림 문서라 스크립트·링크·클릭·외부 자원이 아예 안 돈다(페이지 CSP 도 그대로).
+ *  mermaid(5.7MB)는 보이는 다이어그램이 처음 생길 때만 /vendor/mermaid.min.js 로 받는다. 실패·초과면 코드 블록을 그대로 둔다 */
+const DIAGRAM_LANGS = new Set(['mermaid', 'flowchart']);
+const DIAGRAM_MAX_CHARS = 20000;
+const DIAGRAM_MAX_EDGES = 300;
+let mermaidLoad = null;
+let diagramSeq = 0;
+let diagramQueue = Promise.resolve();
+function loadMermaid() {
+  if (mermaidLoad) return mermaidLoad;
+  mermaidLoad = new Promise((ok, fail) => {
+    if (window.mermaid) return ok(window.mermaid);
+    const sc = document.createElement('script');
+    sc.src = `${BS_BASE}/vendor/mermaid.min.js`;
+    sc.async = true;
+    sc.onload = () => (window.mermaid ? ok(window.mermaid) : fail(new Error('mermaid_missing')));
+    sc.onerror = () => fail(new Error('mermaid_load'));
+    document.head.append(sc);
+  }).catch((e) => {
+    mermaidLoad = null; // 다음 기회에 다시 받는다
+    throw e;
+  });
+  return mermaidLoad;
+}
+const isDarkTheme = () => {
+  const th = document.documentElement.dataset.theme;
+  return th === 'dark' || (th !== 'light' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+};
+function diagramSource(lang, src) {
+  src = src.replace(/^\s*\n/, '');
+  if (lang === 'flowchart' && !/^\s*(%%.*\n\s*)*(flowchart|graph)\b/.test(src)) src = `flowchart TD\n${src}`;
+  // 태그처럼 생긴 «<글자» 는 mermaid 글자 코드 #lt; 로 — 그리는 동안 라벨 HTML 이 화면 문서에 한순간도 안 닿게(줄바꿈 <br> 만 둔다).
+  //   화살표 <-- · <-> 와 «a < b» 는 그대로
+  return src.replace(/<(?!br\s*\/?>)(?=[A-Za-z!/?])/gi, '#lt;');
+}
+async function drawDiagram(src) {
+  const mm = await loadMermaid();
+  const dark = isDarkTheme();
+  mm.initialize({
+    startOnLoad: false,
+    securityLevel: 'strict',
+    theme: dark ? 'dark' : 'default',
+    htmlLabels: false,
+    flowchart: { htmlLabels: false },
+    fontFamily: 'sans-serif',
+    maxTextSize: DIAGRAM_MAX_CHARS,
+    maxEdges: DIAGRAM_MAX_EDGES,
+    suppressErrorRendering: true,
+    // 글 안 %%{init}%% 지시문이 못 바꾸는 키 — 보안·한도·글자 모양
+    secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'maxEdges', 'suppressErrorRendering', 'htmlLabels', 'flowchart', 'fontFamily', 'themeCSS', 'dompurifyConfig', 'arrowMarkerAbsolute'],
+  });
+  const id = `bs-diagram-${++diagramSeq}`;
+  try {
+    const { svg } = await mm.render(id, src);
+    return svg;
+  } finally {
+    document.getElementById(id)?.remove();
+    document.getElementById(`d${id}`)?.remove();
+  }
+}
+function wireDiagrams(body) {
+  for (const code of body.querySelectorAll('pre > code[data-lang]')) {
+    const lang = code.dataset.lang.toLowerCase();
+    if (!DIAGRAM_LANGS.has(lang)) continue;
+    const pre = code.parentElement;
+    const src = diagramSource(lang, code.textContent ?? '');
+    const fig = el('figure', { class: 'diagram', 'aria-busy': 'true' }, el('div', { class: 'diagram-note faint' }, t('app.diagram_loading')));
+    pre.before(fig);
+    pre.classList.add('diagram-src');
+    pre.hidden = true;
+    if (src.length > DIAGRAM_MAX_CHARS) {
+      diagramFail(fig, pre, t('app.diagram_too_big'));
+      continue;
+    }
+    const start = () => {
+      // 한 번에 하나씩 — mermaid 는 전역 설정을 쓴다
+      diagramQueue = diagramQueue.then(() =>
+        drawDiagram(src).then(
+          (svg) => diagramShow(fig, pre, svg),
+          (e) => diagramFail(fig, pre, /maxEdges|Maximum text size|too many/i.test(String(e?.message ?? e)) ? t('app.diagram_too_big') : t('app.diagram_failed')),
+        ),
+      );
+    };
+    if (typeof IntersectionObserver === 'function') {
+      const io = new IntersectionObserver((ents) => {
+        if (!ents.some((x) => x.isIntersecting)) return;
+        io.disconnect();
+        start();
+      }, { rootMargin: '400px 0px' });
+      io.observe(fig);
+    } else start();
+  }
+}
+function diagramFail(fig, pre, msg) {
+  fig.removeAttribute('aria-busy');
+  fig.classList.add('failed');
+  fig.replaceChildren(el('div', { class: 'diagram-note faint' }, msg));
+  pre.hidden = false;
+}
+function diagramShow(fig, pre, svg) {
+  if (!fig.isConnected) return;
+  // mermaid 의 SVG 는 width="100%" — 그림(<img>)으로 넣으려면 제 크기가 있어야 한다. viewBox 로 너비·높이를 박는다(파싱만 · 실행 없음)
+  try {
+    const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+    const root = doc.documentElement;
+    const vb = (root.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number);
+    if (root.localName === 'svg' && vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
+      root.setAttribute('width', String(Math.ceil(vb[2])));
+      root.setAttribute('height', String(Math.ceil(vb[3])));
+      root.removeAttribute('style');
+      svg = new XMLSerializer().serializeToString(root);
+    }
+  } catch {}
+  const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  const img = el('img', { class: 'diagram-img', src: url, alt: t('app.diagram_label') });
+  const wrap = el('div', { class: 'diagram-view' }, img);
+  const toggle = el('button', { type: 'button', class: 'diagram-btn' }, t('app.diagram_show_src'));
+  toggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const showSrc = pre.hidden;
+    pre.hidden = !showSrc;
+    wrap.hidden = showSrc;
+    toggle.textContent = showSrc ? t('app.diagram_show_img') : t('app.diagram_show_src');
+  });
+  const zoom = el('button', { type: 'button', class: 'diagram-btn' }, t('app.diagram_zoom'));
+  const openZoom = (e) => {
+    e.stopPropagation();
+    const big = el('div', { class: 'diagram-zoom', role: 'dialog', 'aria-label': t('app.diagram_label'), tabindex: '-1' }, el('img', { src: url, alt: t('app.diagram_label') }));
+    const close = () => (big.remove(), document.removeEventListener('keydown', onKey, true));
+    const onKey = (ev) => {
+      if (ev.key === 'Escape') (ev.stopPropagation(), close());
+    };
+    big.addEventListener('click', (ev) => ev.target === big && close());
+    document.addEventListener('keydown', onKey, true);
+    document.body.append(big);
+    big.focus();
+  };
+  zoom.addEventListener('click', openZoom);
+  img.addEventListener('dblclick', openZoom);
+  fig.removeAttribute('aria-busy');
+  fig.replaceChildren(el('div', { class: 'diagram-tools' }, toggle, zoom), wrap);
 }
 /** 코드 블록 오른쪽 위 «복사»(마스터 #1925) — 블록 안 글자(이스케이프가 풀린 원문)만 옮긴다 */
 function addCodeCopy(pre) {
@@ -273,8 +418,8 @@ function el(tag, attrs = {}, ...kids) {
 }
 function store(key, val) {
   try {
-    if (val === undefined) return localStorage.getItem(key);
-    localStorage.setItem(key, val);
+    if (val === undefined) return localStorage.getItem(bsKey(key));
+    localStorage.setItem(bsKey(key), val);
   } catch {}
   return null;
 }
@@ -305,6 +450,15 @@ function dur(ms) {
   return t('app.dur_hm', { h: Math.floor(m / 60), m: m % 60 });
 }
 const pname = (id) => S.participants.get(id)?.name ?? id;
+/** 수신 칩 툴팁 — 자기소개(v0.56.0 · A2A Agent Card 꼴): 설명 첫 줄 + 할 줄 아는 일 이름들. 없으면 빈 문자열 */
+function cardTip(id) {
+  const p = S.participants.get(id);
+  if (!p) return '';
+  const lines = [];
+  if (p.description) lines.push(p.description.split('\n')[0].slice(0, 160));
+  if (p.skills?.length) lines.push(t('app.card_skills', { list: p.skills.slice(0, 8).map((k) => k.name).join(' · ') + (p.skills.length > 8 ? ' …' : '') }));
+  return lines.join('\n');
+}
 const initials = (id) => {
   const n = pname(id).trim();
   if (isAgent(id)) return n.slice(0, 1).toUpperCase();
@@ -394,7 +548,7 @@ async function api(method, path, body, raw) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
   }
-  const res = await fetch(path, opts);
+  const res = await fetch(BS_BASE + path, opts); // 기준 경로(#2900) — path 는 늘 '/api/…' 꼴
   const json = await res.json().catch(() => null);
   if (res.status === 401 && path !== '/api/auth/login') {
     showLogin();
@@ -537,7 +691,7 @@ $('rail-btn').addEventListener('click', () => setRail(!document.body.classList.c
       document.body.classList.remove('nav-sized');
       document.body.style.removeProperty('--nav-user-w');
       if (remember) {
-        try { localStorage.removeItem('bs.nav-w'); } catch {}
+        try { localStorage.removeItem(bsKey('bs.nav-w')); } catch {}
       }
     } else {
       w = clamp(w);
@@ -820,6 +974,32 @@ $('thread-filter').addEventListener('change', () => {
   const f = store('bs.filter');
   if (f && FILTERS[f]) $('thread-filter').value = f;
 }
+// 대화 목록 탭(마스터 #2935) — 사이드바 하단에서 메인 채팅방·태그·스레드 절 중 하나만 보인다. 마지막 탭은 이 브라우저에 기억
+const SIDE_TABS = ['room', 'tags', 'threads'];
+function setSideTab(tab, { save = true } = {}) {
+  if (!['room', 'tags', 'threads'].includes(tab)) tab = 'room';
+  $('sidebar').dataset.sideTab = tab;
+  for (const b of document.querySelectorAll('#side-tabs .side-tab')) {
+    const on = b.dataset.sideTab === tab;
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+    b.tabIndex = on ? 0 : -1;
+  }
+  if (save) store('bs.side-tab', tab);
+}
+$('side-tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('.side-tab');
+  if (b) setSideTab(b.dataset.sideTab);
+});
+$('side-tabs').addEventListener('keydown', (e) => {
+  const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+  if (!d) return;
+  const i = SIDE_TABS.indexOf($('sidebar').dataset.sideTab);
+  const next = SIDE_TABS[(i + d + SIDE_TABS.length) % SIDE_TABS.length];
+  setSideTab(next);
+  document.getElementById(`side-tab-${next}`)?.focus();
+  e.preventDefault();
+});
+setSideTab(store('bs.side-tab') ?? 'room', { save: false });
 function focusList() {
   const a = document.querySelector('.conv-item.active') ?? document.querySelector('.conv-item');
   if (a) a.focus();
@@ -857,6 +1037,7 @@ function setMode(mode) {
     x.classList.toggle('mode-runs', mode === 'runs');
     x.classList.toggle('mode-tag', mode === 'tag'); // 태그 방은 사이드바(채팅방·태그 절)를 남긴다(마스터 #1700)
   }
+  if (mode === 'tag') setSideTab('tags', { save: false }); // 태그 방에 들어가면 태그 탭(#2935)
   $('runs-page').hidden = mode !== 'runs';
   $('audit-page').hidden = mode !== 'audit';
   $('agents-page').hidden = mode !== 'agents';
@@ -925,6 +1106,8 @@ async function openThread(id) {
   setDrawer(false);
   S.cur = id;
   store('bs.cur', id);
+  // 메인 탭에서 스레드가 열리면(링크·분기 등) 스레드 탭으로 — 고른 탭을 다른 쪽으로 되돌리지는 않는다(#2935)
+  if ($('sidebar').dataset.sideTab === 'room' && threadById(id) && threadById(id).kind !== 'room') setSideTab('threads', { save: false });
   syncMdToggle();
   S.messages = [];
   S.seen = new Set();
@@ -1097,7 +1280,9 @@ function renderRecipients() {
   const pickSet = new Set(kept ? kept.to : lastPartners(ids) ?? (fallback ? [fallback] : []));
   const chip = (value, label, checked, { key, ...extra } = {}) => {
     const input = el('input', { type: 'checkbox', value, checked, ...extra });
-    const c = el('label', { class: `chip${checked ? ' on' : ''}`, title: key ? t('app.shortcut', { key }) : null }, input, label);
+    const about = extra['data-agent'] ? cardTip(value) : '';
+    const tip = [about, key ? t('app.shortcut', { key }) : ''].filter(Boolean).join('\n');
+    const c = el('label', { class: `chip${checked ? ' on' : ''}`, title: tip || null }, input, label);
     input.addEventListener('change', () => onChip(input));
     return c;
   };
@@ -1661,7 +1846,7 @@ function msgEl(m, inherited) {
           'div',
           { class: 'att-imgs' },
           ...imgs.map((a) => {
-            const src = `/api/attachments/${encodeURIComponent(a.id)}?inline=1`;
+            const src = `${BS_BASE}/api/attachments/${encodeURIComponent(a.id)}?inline=1`;
             return el('a', { href: src, target: '_blank', rel: 'noopener', title: `${a.name} · ${fmtSize(a.size)}` }, el('img', { class: 'att-img', src, alt: a.name, loading: 'lazy' }));
           }),
         )
@@ -1671,7 +1856,7 @@ function msgEl(m, inherited) {
           'div',
           { class: 'att-files' },
           ...files.map((a) =>
-            el('a', { class: 'att-file', href: `/api/attachments/${encodeURIComponent(a.id)}`, title: t('app.download') }, `${ATT_ICON[a.kind] ?? '📦'} ${a.name}`, el('span', { class: 'faint' }, ` ${fmtSize(a.size)}`)),
+            el('a', { class: 'att-file', href: `${BS_BASE}/api/attachments/${encodeURIComponent(a.id)}`, title: t('app.download') }, `${ATT_ICON[a.kind] ?? '📦'} ${a.name}`, el('span', { class: 'faint' }, ` ${fmtSize(a.size)}`)),
           ),
         )
       : null,
@@ -2224,7 +2409,7 @@ $('t-md').addEventListener('click', () => {
   if (!S.cur) return;
   const plain = !isPlain(S.cur);
   try {
-    plain ? localStorage.setItem(`bs.plain.${S.cur}`, '1') : localStorage.removeItem(`bs.plain.${S.cur}`);
+    plain ? localStorage.setItem(bsKey(`bs.plain.${S.cur}`), '1') : localStorage.removeItem(bsKey(`bs.plain.${S.cur}`));
   } catch {}
   for (const b of document.querySelectorAll('#thread .msg .body')) if (typeof b._src === 'string') fillBody(b, b._src, plain);
   modCall('onMessages'); // 모듈이 그린 글도 원문/마크다운을 따른다
@@ -3651,7 +3836,7 @@ let retryTimer = null;
 function connectWs() {
   if (S.ws && (S.ws.readyState === WebSocket.OPEN || S.ws.readyState === WebSocket.CONNECTING)) return;
   clearTimeout(retryTimer);
-  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${BS_BASE}/ws`);
   S.ws = ws;
   setConn(false, t('app.connecting'));
   ws.onopen = () => {
@@ -3905,12 +4090,12 @@ async function modMount(man) {
       I18N.apply(frag);
       m.parts.push([part.dataset.slot, [...frag.childNodes]]);
     }
-    m.links = (man.styles ?? []).map((href) => el('link', { rel: 'stylesheet', href, 'data-module': man.id }));
+    m.links = (man.styles ?? []).map((href) => el('link', { rel: 'stylesheet', href: BS_BASE + href, 'data-module': man.id }));
   }
   if (m.mounted) return;
   for (const [slot, nodes] of m.parts) document.querySelector(`.mod-slot[data-slot="${slot}"]`)?.append(...nodes);
   document.head.append(...m.links);
-  if (!m.def) for (const src of man.scripts ?? []) await modLoadScript(src);
+  if (!m.def) for (const src of man.scripts ?? []) await modLoadScript(BS_BASE + src);
   if (!m.def) throw new Error(`module ${man.id}: bsModules.register 가 불리지 않음`);
   m.hooks ??= m.def.setup?.(modCore()) ?? {};
   m.mounted = true;
@@ -3950,11 +4135,21 @@ async function syncModuleUiNow() {
 
 // ───── 시작 ─────
 initQuestions(); // 질문함 화면 단추(public/questions.js)
+// 앞단 로그인(계정별 인스턴스 · 마스터 #2900): 서버가 <meta name="bs-proxy-auth"> 를 넣었으면 로그인 화면 전에 한 번 앞단 신원으로 세션을 청한다.
+// 쪽을 연 뒤 한 번만 — 로그아웃하면 로그인 화면에 머문다(다시 열면 다시 청한다)
+let proxyTried = !document.querySelector('meta[name="bs-proxy-auth"]');
 async function boot() {
   let me;
   try {
     me = await api('GET', '/api/me');
-  } catch {
+  } catch (e) {
+    if (e.status === 401 && !proxyTried) {
+      proxyTried = true;
+      try {
+        await api('POST', '/api/auth/proxy');
+        return boot();
+      } catch {}
+    }
     return showLogin();
   }
   S.me = me.participant;
@@ -4010,7 +4205,7 @@ function fillCompose(text, to) {
 }
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  navigator.serviceWorker.register(`${BS_BASE}/sw.js`, { scope: `${BS_BASE}/` }).catch(() => {});
 }
 initRuns();
 initAdmin();
@@ -4050,7 +4245,7 @@ function mountVersionBadge() {
     caches
       .keys()
       .then((ks) => {
-        const m = ks.map((k) => /^brainstorm-shell-(v\d+)$/.exec(k)).find(Boolean);
+        const m = ks.map((k) => /^brainstorm-shell-(v\d+)(@.*)?$/.exec(k)).find((x) => x && (x[2] || '') === (BS_BASE ? `@${BS_BASE}` : '')); // 제 인스턴스 캐시만(#2900)
         S.swVer = m ? m[1] : null;
         renderVersionBadge();
       })

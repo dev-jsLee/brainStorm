@@ -38,6 +38,11 @@ export interface TurnRequest {
   model?: string;
   /** 작업자 rules:'runner' 일 때만 — 턴 글에서 뺀 고정 규약(마스터 #1919). 실행기가 시스템 프롬프트·세션 앞머리에 싣는다 */
   rules?: { text: string; id: string; ref: string };
+  /**
+   * 원인 글이 어떤 글에 대한 답장이면(reply_to_seq · v0.57.0 A2A) — lookup 이 그 글을 찾아, 내가 쓴 답 글이면 그 답을 낸 실행의
+   * usage[runtime](실행기가 extra 로 남긴 숨은 메타)을 돌려준다. 내 글이 아니거나 못 찾으면 null. 실행기가 장부 없이도 이어 갈 때 쓴다
+   */
+  replyTo?: { seq: number; lookup: (signal?: AbortSignal) => Promise<{ mine: boolean; usage: Record<string, unknown> | null } | null> };
 }
 
 export type TurnAttachment = AttachmentInfo & { seq: number };
@@ -51,6 +56,8 @@ export interface TurnResult {
   usage?: unknown;
   /** 런타임이 알려 준 그 밖의 사실(실행기·대체 여부·인증 방식) — run.usage.openclaw 에 그대로 싣는다 */
   extra?: Record<string, unknown>;
+  /** 답 글에 붙일 파일(A2A 파일 Part 등 · v0.56.0) — complete 뒤 답 글에 첨부로 올린다(실패는 로그만 · 답은 이미 섰다) */
+  files?: { name: string; data: Buffer }[];
 }
 
 export type RunTurn = (req: TurnRequest) => Promise<TurnResult>;
@@ -150,6 +157,23 @@ export class BrainstormClient {
     }
     if (!res.ok) throw new HttpError(res.status, json?.error);
     return json as T;
+  }
+
+  /** 내 글에 파일 붙이기(POST …/messages/:seq/attachments · 작성자만) */
+  async upload(threadId: string, seq: number, name: string, data: Buffer, signal?: AbortSignal): Promise<void> {
+    const res = await this.f(`${this.url.replace(/\/$/, '')}/api/threads/${encodeURIComponent(threadId)}/messages/${seq}/attachments?name=${encodeURIComponent(name)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/octet-stream' },
+      body: new Uint8Array(data),
+      signal,
+    });
+    if (!res.ok) {
+      let code: string | undefined;
+      try {
+        code = (await res.json())?.error;
+      } catch {}
+      throw new HttpError(res.status, code);
+    }
   }
 
   /** 첨부 원본 바이트 */
@@ -257,6 +281,20 @@ export class BrainstormWorker {
   }
 
   /** 전달 하나를 처리한다. 결과 종류를 돌려준다(시험이 본다) */
+  /** 답장 대상 글 → 내 글이면 그 글을 낸 실행의 usage[runtime] (TurnRequest.replyTo) */
+  private async replyTarget(threadId: string, context: Message[], seq: number, meId: string, signal?: AbortSignal): Promise<{ mine: boolean; usage: Record<string, unknown> | null } | null> {
+    let m: Message | undefined = context.find((x) => x.seq === seq);
+    if (!m) {
+      const r = await this.client.call<{ messages?: Message[] }>('GET', `/api/threads/${encodeURIComponent(threadId)}/messages?after=${seq - 1}&limit=1`, undefined, signal);
+      m = (r.messages ?? []).find((x) => x.seq === seq);
+    }
+    if (!m) return null;
+    if (m.author_id !== meId || !m.trigger_run_id) return { mine: m.author_id === meId, usage: null };
+    const d = await this.client.call<{ run?: { usage?: Record<string, unknown> | null } }>('GET', `/api/runs/${encodeURIComponent(m.trigger_run_id)}`, undefined, signal);
+    const u = d.run?.usage?.[this.rt];
+    return { mine: true, usage: u && typeof u === 'object' && !Array.isArray(u) ? (u as Record<string, unknown>) : null };
+  }
+
   async handleOne(stop?: AbortSignal): Promise<HandleOutcome> {
     if (this.o.canClaim && !(await this.o.canClaim())) return 'idle';
     const c = await this.client.call<{ claim: Claim | null }>('POST', '/api/adapter/claim', { worker: this.o.worker });
@@ -374,6 +412,10 @@ export class BrainstormWorker {
           lang: claim.lang,
           rules,
           model: claim.model ?? undefined,
+          replyTo:
+            typeof claim.trigger.reply_to_seq === 'number'
+              ? { seq: claim.trigger.reply_to_seq, lookup: (signal) => this.replyTarget(claim.thread.id, claim.context, claim.trigger.reply_to_seq as number, me.id, signal) }
+              : undefined,
           onProgress: (note) => {
             const n = note.replace(/\s+/g, ' ').trim().slice(0, 300);
             if (n) progress = n;
@@ -412,8 +454,9 @@ export class BrainstormWorker {
         return 'failed';
       }
       const actual = (this.o.describeModel ?? describeActualModel)(result.meta);
+      let done: { message?: { seq?: number } | null } | null;
       try {
-        await this.client.call('POST', `/api/adapter/runs/${runId}/complete`, {
+        done = await this.client.call('POST', `/api/adapter/runs/${runId}/complete`, {
           run_token: runToken,
           body,
           source_kind: 'proposal', // 에이전트 답은 지시가 아니다
@@ -436,6 +479,17 @@ export class BrainstormWorker {
       } catch (e) {
         this.o.log.warn(`brainstorm: complete 거절 run=${runId} ${redact((e as Error).message)}`);
         return 'lost';
+      }
+      // 답 글에 파일(실행기가 준 것) — 답 글이 섰을 때만(보류·대면 등으로 글이 없으면 건너뜀)
+      const seq = done?.message?.seq;
+      if (result.files?.length && typeof seq === 'number') {
+        for (const f of result.files) {
+          try {
+            await this.client.upload(claim.thread.id, seq, f.name, f.data);
+          } catch (e) {
+            this.o.log.warn(`brainstorm: 첨부 올리기 실패 run=${runId} name=${f.name.slice(0, 80)} ${redact((e as Error).message)}`);
+          }
+        }
       }
       this.o.log.info(`brainstorm: 답 올림 run=${runId} key=${sessionKey} model=${actual.model ?? '?'}`);
       return 'succeeded';

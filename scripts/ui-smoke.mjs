@@ -15,7 +15,7 @@ import WS from 'ws';
 import { setup, MASTER_PASS } from '../dist/test/helpers.js';
 
 const ACK_MS = 900; // 시험용 무응답 제한(운영 기본 30초)
-const ctx = await setup({ cancelAckMs: ACK_MS, faceDrafter: 'alpha', faceReviewer: 'beta', modules: ['face', 'delegations', 'requests', 'merge'] });
+const ctx = await setup({ cancelAckMs: ACK_MS, faceDrafter: 'alpha', faceReviewer: 'beta', modules: ['face', 'delegations', 'requests', 'merge', 'schedule', 'guestreq', 'notice'], customModules: ['guestreq', 'notice'], moduleEnv: { BRAINSTORM_SCHEDULE_TICK_MS: 'off' } });
 const base = ctx.base;
 const errors = [];
 const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8').replace(/<script[^>]*><\/script>/, '');
@@ -521,7 +521,21 @@ ok($('app-view').classList.contains('mode-page') && w.document.querySelector('.m
 {
   const nav = $('nav');
   const kids = [...nav.children].map((x) => x.id);
-  ok(kids.join() === 'menu,sidebar,nav-foot', `#nav = 메뉴 · 대화 목록 · 바닥 (${kids})`);
+  ok(kids.join() === 'menu,sidebar,side-tabs,nav-foot', `#nav = 메뉴 · 대화 목록 · 목록 탭 · 바닥 (${kids})`);
+  // 대화 목록 탭(마스터 #2935): 하단 탭 셋 · 누르면 그 절만 보이고 이 브라우저에 기억
+  {
+    const sb = $('sidebar');
+    const tabs = [...$('side-tabs').querySelectorAll('.side-tab')].map((b) => b.dataset.sideTab);
+    ok(tabs.join() === 'room,tags,threads' && $('side-tabs').getAttribute('role') === 'tablist', `목록 탭 = 메인·태그·스레드 (${tabs})`);
+    const before = sb.dataset.sideTab;
+    $('side-tab-tags').click();
+    ok(sb.dataset.sideTab === 'tags' && $('side-tab-tags').getAttribute('aria-selected') === 'true' && $('side-tab-room').getAttribute('aria-selected') === 'false', '태그 탭 → #sidebar[data-side-tab=tags] · aria-selected');
+    $('side-tab-threads').click();
+    ok(sb.dataset.sideTab === 'threads' && w.localStorage.getItem(Object.keys(w.localStorage).find((k) => k.endsWith('bs.side-tab')) ?? 'x') === 'threads', '스레드 탭 → data-side-tab=threads · 기억');
+    $('side-tab-room').click();
+    ok(sb.dataset.sideTab === 'room', '메인 탭 → data-side-tab=room'); // 절 보이기·숨기기(CSS)는 ui-layout.mjs 가 실제 chromium 에서 본다
+    $(`side-tab-${before}`).click();
+  }
   ok($('app-view').firstElementChild === nav && $('menu-btn').getAttribute('aria-controls') === 'nav' && $('rail-btn').getAttribute('aria-controls') === 'nav', '격자 첫 칸이 #nav · ☰·접기 단추가 #nav 를 가리킴');
   ok(!$('lang-select') || $('nav-foot').contains($('lang-select')), '언어 고르기는 사이드바 맨 아래(#nav-foot)');
   // 서버 판 표시(마스터 #2269): 사이드바 맨 아래 «vX.Y.Z» · 누르면 서버·화면 캐시 · 판이 바뀌면 점 + «새로 고침 필요» · 접으면 점만
@@ -582,6 +596,21 @@ ok(!$('agents-page').textContent.includes(ctx.tokens.alpha.token) && !$('agents-
   agCard('alpha').querySelector('.ag-model button').click();
   await until(() => agCard('alpha')?.querySelector('.ag-model-input')?.value === '' && agCard('alpha').querySelector('.ag-model-input') !== inp2, 4000, 'model cleared');
   ok(true, '비우고 저장 → 기본값으로');
+}
+// 자기소개 칸(v0.56.0 · 마스터 #2297 · A2A Agent Card 꼴): 비어 있음 → 설명·할 줄 아는 일 입력 → 저장 → 서버 값 · 요약 줄
+{
+  const ed = agCard('alpha').querySelector('details.ag-card-edit');
+  ok(!!ed && ed.querySelector('summary').textContent === '비어 있음 — 열어서 채우기', '자기소개 칸: 비어 있음');
+  ok(ed.querySelector('.ag-card-skills').placeholder === 'id | 이름 | 설명 | 태그, 태그', '할 줄 아는 일 입력 꼴 안내');
+  ed.querySelector('.ag-card-desc').value = '번역을 맡는 에이전트';
+  ed.querySelector('.ag-card-skills').value = 'translate | 번역 | 한↔영 번역 | lang, text\nsummary | 요약';
+  ed.querySelector('button').click();
+  await until(() => agCard('alpha')?.querySelector('details.ag-card-edit summary')?.textContent.includes('번역을 맡는 에이전트'), 4000, 'card saved');
+  ok(agCard('alpha').querySelector('details.ag-card-edit summary').textContent === '번역을 맡는 에이전트 · 할 줄 아는 일 2', '저장 → 요약 줄(설명 첫 줄 · 개수)');
+  const conn = await (await fetch(base + '/api/connections', { headers: { Cookie: ctx.cookie } })).json();
+  const al = conn.agents.find((a) => a.id === 'alpha');
+  ok(al.description === '번역을 맡는 에이전트' && JSON.stringify(al.skills) === JSON.stringify([{ id: 'translate', name: '번역', description: '한↔영 번역', tags: ['lang', 'text'] }, { id: 'summary', name: '요약' }]), '자기소개 저장 → 서버 값(줄 → skills)');
+  ok(agCard('alpha').querySelector('.ag-card-skills').value === 'translate | 번역 | 한↔영 번역 | lang, text\nsummary | 요약', '다시 그린 칸 = 같은 줄');
 }
 // [폐기] → 확인 → 폐기됨
 agCard('beta').querySelector('button.danger').click();
@@ -729,6 +758,7 @@ const chipsOn = () => $$('#recipients input[data-agent]:checked').map((i) => i.v
 const solo = (await M('POST', '/api/threads', { title: '혼자 에이전트', members: ['alpha'] })).thread.id;
 w.location.hash = solo;
 await until(() => $('t-title').textContent === '혼자 에이전트' && !!w.document.querySelector('#recipients input[value="alpha"]'), 5000, 'open solo');
+ok((w.document.querySelector('#recipients input[value="alpha"]').closest('label').title ?? '').startsWith('번역을 맡는 에이전트\n할 줄 아는 일: 번역 · 요약'), '수신 칩 툴팁 = 자기소개(설명 · 할 줄 아는 일)');
 ok(chipsOn() === 'alpha' && w.document.querySelector('#recipients input[data-all]').checked, '마스터 + 에이전트 하나 → 그 에이전트 기본 체크(«전체»도 켜짐)');
 const duo = (await M('POST', '/api/threads', { title: '둘 에이전트', members: ['alpha', 'beta'] })).thread.id;
 w.location.hash = duo;
@@ -853,7 +883,7 @@ key('0');
 ok(chips().every((i) => !i.checked), 'Alt+0 다시 → 전체 해제');
 key('9');
 ok(chips().every((i) => !i.checked) && errors.length === 0, '없는 칩 번호(Alt+9)는 아무 일 없음');
-ok(!!w.document.querySelector('#recipients label.chip[title="단축키 Alt+1"]') && $('thread').textContent.length > 0, '칩에 «단축키 Alt+1» 표시');
+ok(!!w.document.querySelector('#recipients label.chip[title$="단축키 Alt+1"]') && $('thread').textContent.length > 0, '칩에 «단축키 Alt+1» 표시');
 ok(w.document.body.innerHTML.includes('Alt+1~9 수신 대상'), '단축키 안내 문구 바뀜');
 await M('POST', `/api/threads/${FT}/messages`, { client_key: 'fwd-q', body: '알파에게', recipients: ['alpha'] });
 // 앞 절이 남긴 알파 앞 배달이 먼저 잡힐 수 있다 — 이 대화의 것이 나올 때까지 비운다(10-21 디자인 판 실측: 가끔 «fwd button» 시간 초과)
@@ -1502,11 +1532,127 @@ $('body').value = '';
   ok($('t-merge').disabled && $('t-path').textContent.includes('상위로 합침 1번'), '합친 뒤 하위 스레드: 버튼 꺼짐 · 경로 줄에 합침 기록');
 }
 
+// ── 손님 요청함 모듈(guestreq · 마스터 #3030): 메뉴 «요청함» 배지 → 창 · 목록 · 상세(손님 입력은 글자 그대로) · 마스터 답 칸 · WS 로 다시 읽음 ──
+{
+  const evil = '<img src=x data-gr="1"><b>굵게</b>';
+  const add = (b) => ctx.agent('alpha', 'POST', '/api/guest-requests', { guest: 'zfoto12', agent: 'nabi', kind: 'feature', title: '요청 ' + evil, detail: '내용 ' + evil, owner_request: '주인 ' + evil, ...b });
+  const r1 = await add({});
+  ok(r1.status === 201, '에이전트가 요청 올림');
+  await until(() => !!$('gr-menu') && $('gr-count').textContent === '1' && !$('gr-count').hidden, 5000, 'gr badge');
+  ok($('gr-menu').classList.contains('menu-item') && !!$('gr-menu').closest('#menu'), '메뉴 «작업» 줄에 «요청함» 단추 · 배지 1');
+  $('gr-menu').click();
+  await until(() => !$('gr-modal').hidden && $$('#gr-list .gr-row').length === 1, 5000, 'gr modal list');
+  const row = $$('#gr-list .gr-row')[0];
+  ok(row.querySelector('.gr-title').textContent === '요청 ' + evil && row.querySelector('.gr-chip').textContent === '접수', '목록: 제목 글자 그대로 · 상태 칩 «접수»');
+  row.click();
+  await until(() => !$('gr-detail').hidden && $('gr-d-title').textContent === '요청 ' + evil, 3000, 'gr detail');
+  ok($('gr-d-detail').textContent === '내용 ' + evil && $('gr-d-owner').textContent === '주인 ' + evil && !$('gr-modal').querySelector('img, b'), '상세: 내용·주인 원문이 마크업으로 안 풀림(textContent)');
+  ok(!$('gr-form').hidden && $('gr-a-status').value === '접수', '마스터: 답 칸 보임');
+  $('gr-a-status').value = '승인';
+  $('gr-a-answer').value = '좋습니다';
+  submit('gr-form');
+  await until(() => $('gr-d-answer').textContent.startsWith('좋습니다') && $('gr-count').hidden, 5000, 'gr answered');
+  ok((await ctx.master('GET', '/api/guest-requests/GR-001')).json.request.status === '승인', '저장 → 서버 상태 «승인» · 배지 꺼짐');
+  // 다른 요청이 들어오면(WS guestreq) 창이 다시 읽는다 · 기본 거르기는 접수·보류 → «모두»
+  $('gr-f-status').value = '';
+  $('gr-f-status').dispatchEvent(new w.Event('change'));
+  await add({ title: '둘째', notify_seq: 1 });
+  await until(() => $$('#gr-list .gr-row').length === 2 && $('gr-count').textContent === '1', 5000, 'gr ws reload');
+  ok(true, 'WS 알림 → 목록·배지 다시 읽음');
+  $('gr-x').click();
+  ok($('gr-modal').hidden, '닫기');
+}
+
+// ── 공지 모듈(notice · 마스터 #3032 · 운영자 쪽 publish): 메뉴 «공지» → 창 · 마스터 쓰기 칸 · 중요 공지는 화면 위 띠(닫기 = 읽음) · 본문은 안전한 마크다운 ──
+{
+  await until(() => !!$('nt-menu'), 5000, 'notice menu');
+  ok($('nt-count').hidden && $('nt-band').hidden, '공지: 메뉴 단추 · 처음엔 배지·띠 없음');
+  $('nt-menu').click();
+  await until(() => !$('nt-modal').hidden && !$('nt-form').hidden && !!$('nt-list').querySelector('.nt-empty'), 5000, 'notice modal');
+  ok($('nt-status').textContent.includes('피드 꺼짐'), '운영자 창: 쓰기 칸 · 빈 목록 · 키 파일 없으니 «피드 꺼짐»');
+  $('nt-f-title').value = '점검 <b>안내</b>';
+  $('nt-f-body').value = '**오늘 밤** 점검 <img src=x data-nt="1">';
+  $('nt-f-important').checked = true;
+  submit('nt-form');
+  await until(() => $$('#nt-list .nt-item').length === 1, 5000, 'notice posted');
+  const it = $$('#nt-list .nt-item')[0];
+  ok(it.querySelector('.nt-title').textContent === '점검 <b>안내</b>' && !!it.querySelector('.nt-body strong') && !$('nt-modal').querySelector('img[data-nt], .nt-title b'), '올림 → 제목은 글자 그대로 · 본문 마크다운(굵게)은 그리고 태그는 안 풀림');
+  ok(!!it.querySelector('.nt-chip.imp') && !!it.querySelector('.nt-edit') && !!it.querySelector('.nt-del'), '중요 칩 · 고치기·내리기 단추');
+  await until(() => !$('nt-band').hidden && $('nt-band-open').textContent === '점검 <b>안내</b>' && $('nt-count').textContent === '1', 5000, 'notice band');
+  ok($('nt-band').classList.contains('important'), '안 읽은 중요 공지 → 화면 위 띠 · 배지 1');
+  $('nt-x').click();
+  $('nt-band-x').click();
+  await until(() => $('nt-band').hidden && $('nt-count').hidden, 5000, 'band read');
+  ok((await ctx.master('GET', '/api/notices')).json.unread === 0, '띠 닫기 = 읽음(서버) · 배지 꺼짐');
+  // 에이전트가 올리면(WS notices) 다시 읽는다 — 고정 공지는 띠
+  await ctx.agent('alpha', 'POST', '/api/notices', { title: '고정 공지', pinned: true });
+  await until(() => !$('nt-band').hidden && $('nt-band-open').textContent === '고정 공지' && $('nt-count').textContent === '1', 5000, 'ws notice');
+  ok(true, 'WS 알림 → 배지·띠 다시 읽음');
+  $('nt-band-open').click();
+  await until(() => !$('nt-modal').hidden && $$('#nt-list .nt-item').length === 2, 5000, 'band opens modal');
+  ok($$('#nt-list .nt-item')[0].querySelector('.nt-title').textContent === '고정 공지', '띠 → 창 · 고정 먼저');
+  $('nt-read-all').click();
+  await until(() => $('nt-count').hidden && $('nt-band').hidden, 5000, 'read all');
+  ok(true, '모두 읽음');
+  $('nt-x').click();
+}
+
+// ── 스케쥴 모듈(schedule · 마스터 #3064·#3066): 메뉴 «스케쥴» → 창 · 마스터 만들기 칸(스레드 → 그 멤버 에이전트) · 목록 · 지금 실행 → 회차 기록(글 링크) · 끄기 토글 ──
+{
+  const sth = (await ctx.master('POST', '/api/threads', { title: '스케쥴 <i>방</i>', members: ['alpha'] })).json.thread.id;
+  await until(() => !!$('sc-menu'), 5000, 'schedule menu');
+  $('sc-menu').click();
+  await until(() => !$('sc-modal').hidden && !$('sc-new').hidden && !!$('sc-list').querySelector('.sc-empty'), 5000, 'schedule modal');
+  ok($('sc-form').hidden, '스케쥴: 메뉴 → 창 · 빈 목록 · «새 스케쥴» 단추(칸은 닫힘)');
+  $('sc-new').click();
+  await until(() => !$('sc-form').hidden, 3000, 'schedule form');
+  $('sc-f-thread').value = sth;
+  $('sc-f-thread').dispatchEvent(new w.Event('change'));
+  ok([...$('sc-f-agent').options].map((o) => o.value).join(',') === 'alpha', '스레드를 고르면 에이전트 칸은 그 스레드 멤버만');
+  $('sc-f-kind').value = 'weekly';
+  $('sc-f-kind').dispatchEvent(new w.Event('change'));
+  ok(!$('sc-f-days').hidden && $('sc-f-min-w').hidden && $$('#sc-f-days input').length === 7, '«요일 골라» → 요일 칸 일곱 · 간격 칸 숨김');
+  $('sc-f-title').value = '일일 <b>브리핑</b>';
+  $('sc-f-body').value = '오늘 일정 정리';
+  $('sc-f-time').value = '08:30';
+  submit('sc-form');
+  await until(() => $$('#sc-list .sc-item').length === 1 && $('sc-form').hidden, 5000, 'schedule created');
+  const it = $$('#sc-list .sc-item')[0];
+  ok(it.querySelector('.sc-title').textContent === '일일 <b>브리핑</b>' && !$('sc-modal').querySelector('.sc-title b') && it.textContent.includes('스케쥴 <i>방</i>') && it.textContent.includes('08:30'), '만들기 → 목록(제목·스레드 이름은 글자 그대로 · 반복 시각)');
+  const s1 = (await ctx.master('GET', '/api/schedules')).json.schedules[0];
+  ok(s1.repeat.kind === 'weekly' && s1.repeat.days.join(',') === '1,2,3,4,5' && s1.agent_id === 'alpha', '서버: 요일 기본 월~금 · 에이전트 alpha');
+  it.querySelector('.sc-run-now').click();
+  await until(() => !$('confirm').hidden, 3000, 'run confirm');
+  $('confirm-ok').click();
+  await until(async () => (await ctx.master('GET', `/api/schedules/${s1.id}/runs`)).json.runs.length === 1, 5000, 'ran');
+  await until(() => $$('#sc-list .sc-item')[0]?.querySelector('.sc-last')?.textContent.includes('보냄'), 5000, 'last fired');
+  $$('#sc-list .sc-item')[0].querySelector('.sc-runs-btn').click();
+  await until(() => !!$('sc-list').querySelector('.sc-runs a.seq-link'), 5000, 'runs list');
+  const link = $('sc-list').querySelector('.sc-runs a.seq-link');
+  const msg = (await ctx.master('GET', `/api/threads/${sth}/messages`)).json.messages.at(-1);
+  ok(link.dataset.seq === String(msg.seq) && msg.author_id === 'alpha' && msg.source_kind === 'observation' && msg.body.startsWith('[스케쥴 «일일 <b>브리핑</b>» · 마스터 등록 · '), '지금 실행 → 회차 기록에 글 링크 · 글은 alpha 명의 · 관찰 · 스케쥴 머리');
+  const tg = $$('#sc-list .sc-item')[0].querySelector('.sc-toggle');
+  tg.checked = false;
+  tg.dispatchEvent(new w.Event('change'));
+  await until(async () => (await ctx.master('GET', '/api/schedules')).json.schedules[0].enabled === false, 5000, 'toggled off');
+  await until(() => $$('#sc-list .sc-item')[0]?.classList.contains('off'), 5000, 'off class');
+  ok(true, '켜짐 토글 → 서버 꺼짐 · 목록 «꺼짐»');
+  $('sc-x').click();
+  ok($('sc-modal').hidden, '닫기');
+}
+
 // ── 모듈 절(마스터 #2098): 카드(이름·설명·판·상태) · 제거 확인창 «데이터는 남음» → 다시 띄우지 않고 꺼짐 · 다시 설치 ──
 {
   w.document.querySelector('.menu-item[data-menu="modules"]').click();
   const card = (id) => w.document.querySelector(`#md-list [data-module="${id}"]`);
-  await until(() => !$('modules-page').hidden && $$('#md-list .md-card').length === 4, 5000, 'modules page');
+  await until(() => !$('modules-page').hidden && $$('#md-list .md-card').length === 5, 5000, 'modules page');
+  // 공식 / 커스텀 탭(마스터 #3032): 공식 넷 · 커스텀 탭엔 guestreq(공개 칩 · 자기 사전 이름) — 탭 수 배지 1
+  ok($('md-tab-official').getAttribute('aria-selected') === 'true' && !card('guestreq') && $('md-custom-n').textContent === '2', '모듈: 공식 탭 기본 — 공식 다섯만 · 커스텀 수 배지 2');
+  $('md-tab-custom').click();
+  await until(() => !!card('guestreq'), 3000, 'custom tab');
+  ok(card('guestreq').querySelector('h3').textContent === '손님 요청함' && card('guestreq').querySelector('.md-vis').textContent === '공개' && card('notice')?.querySelector('h3').textContent === '공지' && $$('#md-list .md-card').length === 2, '커스텀 탭: guestreq·notice 카드 · «공개» 칩 · 이름은 모듈 사전(labels)');
+  $('md-tab-official').click();
+  await until(() => !!card('face'), 3000, 'official tab back');
   {
     const pkgV = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
     await until(() => $('md-server').textContent.includes(`v${pkgV}`), 5000, 'md-server');

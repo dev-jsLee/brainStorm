@@ -1,0 +1,37 @@
+# brainStorm 계정별 인스턴스(마스터 #2900 · bs.jslee7518.com/<계정>) — 세우기·끄기는 brainstorm-user up/down 이 한다.
+# 계정마다 리눅스 계정 bsu-%i · 데이터 /var/lib/brainstorm-users/%i 만 쓸 수 있다 · 루프백 포트만 연다(앞단 nginx 가 신원을 확인해 넘긴다).
+[Unit]
+Description=brainStorm instance %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bsu-%i
+Group=bsu-%i
+EnvironmentFile=/etc/brainstorm/users/%i.env
+WorkingDirectory=/opt/brainstorm
+ExecStart=/usr/bin/env node /opt/brainstorm/dist/src/server.js
+Restart=on-failure
+RestartSec=5
+UMask=0027
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/brainstorm-users/%i
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# 자원 상한 — 작은 상자(1 GiB · 2 코어)를 기본 서버(512M)와 나눠 쓰는 꼴에 맞췄다. 빈 인스턴스는 ~60 MB
+MemoryHigh=160M
+MemoryMax=256M
+CPUQuota=50%
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

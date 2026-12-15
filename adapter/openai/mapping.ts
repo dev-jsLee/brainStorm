@@ -103,7 +103,16 @@ export function toChat(
   forwardedSeq?: number,
   contents?: Map<string, AttachmentContent>,
   lang?: string | null,
+  /** 스케쥴 모듈이 내 이름으로 올려 나를 깨운 원인 글(마스터 #3066) — 내 글이지만 user 로 싣고 스케쥴 표시를 붙인다 */
+  selfWakeSeq?: number,
 ): ChatDraft {
+  if (m.author_id === selfId && m.seq === selfWakeSeq) {
+    const att = describeAttachments(m, contents, lang);
+    const body = att.text ? `${m.body}\n\n${att.text}` : m.body;
+    const out: ChatDraft = { role: 'user', content: `${t(lang, 'prompt.oa.schedule_tag')} ${body}` };
+    if (att.images.length) out.images = att.images;
+    return out;
+  }
   if (m.author_id === selfId) {
     // 제 글의 넘김 신호는 서버가 본문에서 뗐다 — 상태로 돌려준다(다음 턴에 «내가 넘겼나»를 보게)
     const ho = m.handoff_state ? Object.entries(m.handoff_state) : [];
@@ -203,7 +212,9 @@ export function buildChatMessages(p: BuildInput): BuildResult {
   const sys = p.system.trim();
   const sysCost = sys ? estimateTokens(sys) + MSG_OVERHEAD : 0;
   const budget = Math.max(0, p.contextTokens - p.maxTokens - sysCost - margin);
-  const mapped: ({ seq: number } & ChatDraft)[] = p.messages.map((m) => ({ seq: m.seq, ...toChat(m, p.selfId, p.participants, p.forwarded ? p.triggerSeq : undefined, p.attachments, L) }));
+  // 원인 글이 내 관찰 글이면(전달·끌어오기 아님) 스케쥴이 나를 깨운 글이다 — 에이전트가 자기에게 배달을 만드는 길은 그것뿐(store.postMessage selfWake)
+  const selfWake = !p.forwarded && !p.pulled && p.messages.some((m) => m.seq === p.triggerSeq && m.author_id === p.selfId && m.source_kind === 'observation') ? p.triggerSeq : undefined;
+  const mapped: ({ seq: number } & ChatDraft)[] = p.messages.map((m) => ({ seq: m.seq, ...toChat(m, p.selfId, p.participants, p.forwarded ? p.triggerSeq : undefined, p.attachments, L, selfWake) }));
   if (p.pulled)
     mapped.push({
       seq: PULLED_SEQ,

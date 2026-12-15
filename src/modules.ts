@@ -10,12 +10,15 @@ import { faceModule } from './modules/face/index.js';
 import { delegationsModule } from './modules/delegations/index.js';
 import { requestsModule } from './modules/requests/index.js';
 import { mergeModule } from './modules/merge/index.js';
+import { scheduleModule } from './modules/schedule/index.js';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-/** 선택 모듈 이름. docs/MODULES.md */
-export const KNOWN_MODULES = ['face', 'delegations', 'requests', 'merge'] as const;
+/** 공식 모듈 이름(src/modules/<id>/). docs/MODULES.md */
+export const KNOWN_MODULES = ['face', 'delegations', 'requests', 'merge', 'schedule'] as const;
 /** core 로 편입된 옛 모듈 이름 — 설정에 남아 있어도 받아 주고 무시한다(questions: v0.44.0 · 마스터 #1873) */
 export const FOLDED_INTO_CORE = ['questions'] as const;
-export type ModuleId = (typeof KNOWN_MODULES)[number];
+/** 모듈 id — 공식(KNOWN_MODULES) 또는 커스텀(src/custom/<id>/ 폴더 이름) */
+export type ModuleId = string;
 
 /** 모듈이 받는 손잡이. Store 안쪽 중 모듈이 부르는 것은 @internal 로 표시돼 있다 */
 export interface ModuleCtx {
@@ -36,9 +39,16 @@ export interface ModuleMigration {
 export interface ModuleManifest {
   /** 모듈의 판 — 모듈 폴더를 고칠 때 올린다(서버 판과 따로) */
   version: string;
-  /** 이름·설명의 i18n 키(i18n/ko.json · en.json) */
+  /** 이름·설명의 i18n 키 — 공식은 core 사전(i18n/ko.json · en.json) · 커스텀은 자기 ui/i18n/<언어>.json(카드 글자로 서버가 실어 보냄) */
   name: string;
   description: string;
+  /**
+   * 공식/커스텀(마스터 #3032) — 생략하면 official. 커스텀은 src/custom/<id>/ 에 살고,
+   * 인스턴스가 BRAINSTORM_CUSTOM_MODULES 로 이름을 허용했을 때만 존재가 보이며 `all` 에 안 들어간다(docs/MODULES.md 8절)
+   */
+  kind?: 'official' | 'custom';
+  /** 커스텀만 — public 은 공개본(GitHub)에 들어가고 private 은 git-lay 가 뺀다(scripts/git-lay.mjs · 시험 test/custom-modules.test.ts) */
+  visibility?: 'public' | 'private';
 }
 
 export interface BrainstormModule {
@@ -111,21 +121,89 @@ export function readModuleUi(m: BrainstormModule): { manifest: ModuleUiManifest;
   };
 }
 
-/** 옮긴 모듈 — 순서대로 붙는다 */
-export const REGISTRY: BrainstormModule[] = [faceModule, delegationsModule, requestsModule, mergeModule];
+/** 공식 모듈 — 순서대로 붙는다 */
+export const REGISTRY: BrainstormModule[] = [faceModule, delegationsModule, requestsModule, mergeModule, scheduleModule];
+
+/** 커스텀 모듈 폴더(마스터 #3032) — 빌드 뒤엔 dist/src/custom/ */
+export const CUSTOM_DIR = fileURLToPath(new URL('./custom/', import.meta.url));
+
+/**
+ * 커스텀 모듈을 폴더에서 찾는다 — src/custom/<id>/index.js 의 export 중 manifest.kind === 'custom' 이고 id 가 폴더 이름인 것.
+ * 등록부가 폴더 탐색인 까닭: 공개본에는 private 폴더가 없다 — 정적 import 목록이면 공개본이 빌드되지 않는다.
+ * 이 저장소 안의 한 폴더만 본다(바깥 경로·외부 패키지·마켓은 여전히 없다 — 머리의 마스터 결정).
+ * 커스텀 모듈은 modules.js 를 값으로 import 하지 않는다(`import type` 만) — 이 탐색이 최상위 await 라 값 import 는 순환 대기가 된다.
+ */
+export async function discoverCustom(dir: string = CUSTOM_DIR): Promise<BrainstormModule[]> {
+  if (!fs.existsSync(dir)) return [];
+  const out: BrainstormModule[] = [];
+  for (const d of fs.readdirSync(dir, { withFileTypes: true }).filter((x) => x.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+    const f = path.join(dir, d.name, 'index.js');
+    if (!fs.existsSync(f)) continue;
+    const ns = (await import(pathToFileURL(f).href)) as Record<string, unknown>;
+    const m = Object.values(ns).find((v): v is BrainstormModule => !!v && typeof v === 'object' && (v as BrainstormModule).manifest?.kind === 'custom');
+    if (!m) throw new Error(`custom module ${d.name}: manifest.kind 'custom' 인 BrainstormModule export 가 없음`);
+    if (m.id !== d.name) throw new Error(`custom module ${d.name}: id(${m.id})가 폴더 이름과 다름`);
+    if ((KNOWN_MODULES as readonly string[]).includes(m.id)) throw new Error(`custom module ${m.id}: 공식 모듈 이름과 겹침`);
+    if (m.manifest.visibility !== 'public' && m.manifest.visibility !== 'private') throw new Error(`custom module ${m.id}: manifest.visibility 는 public | private`);
+    out.push(m);
+  }
+  return out;
+}
+
+/** 이 빌드에 있는 커스텀 모듈 전부(폴더 이름 순) — 허용 목록과 상관없이. 보이는 것은 visibleRegistry */
+export const CUSTOM_REGISTRY: BrainstormModule[] = await discoverCustom();
+export const CUSTOM_IDS: readonly string[] = CUSTOM_REGISTRY.map((m) => m.id);
+
+export const isCustom = (m: BrainstormModule) => m.manifest.kind === 'custom';
+
+/**
+ * BRAINSTORM_CUSTOM_MODULES — 이 인스턴스가 존재를 허용한 커스텀 모듈(쉼표). 비면 커스텀은 하나도 안 보인다
+ * (GitHub 에서 받아 새로 깐 bs 가 이 경우 — «올리되 설치 시 안 보이게» · 마스터 #3032). 모르는 이름은 시작을 멈춘다(오타로 조용히 빠지지 않게)
+ */
+export function parseCustomModules(s: string | undefined, known: readonly string[] = CUSTOM_IDS): string[] {
+  const raw = (s ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const bad = raw.filter((x) => !known.includes(x));
+  if (bad.length) throw new Error(`BRAINSTORM_CUSTOM_MODULES: 모르는 커스텀 모듈 ${bad.join(', ')} — 이 빌드에 있는 것: ${known.join(', ') || '(없음)'}`);
+  return [...new Set(raw)];
+}
+
+/** 이 인스턴스에 보이는 모듈 — 공식 전부 + 허용된 커스텀(폴더 이름 순) */
+export function visibleRegistry(customAllowed: readonly string[], custom: readonly BrainstormModule[] = CUSTOM_REGISTRY): BrainstormModule[] {
+  return [...REGISTRY, ...custom.filter((m) => customAllowed.includes(m.id))];
+}
+
+/** 커스텀 모듈의 카드 글자 — 자기 ui/i18n 의 mod.<id>.name·desc(공식은 core 사전이라 없음) */
+function cardLabels(m: BrainstormModule): Record<string, { name: string; description: string }> | undefined {
+  if (!isCustom(m) || !m.ui) return undefined;
+  const idir = path.join(m.ui.dir, 'i18n');
+  if (!fs.existsSync(idir)) return undefined;
+  const out: Record<string, { name: string; description: string }> = {};
+  for (const f of fs.readdirSync(idir).sort()) {
+    const lm = /^([a-z]{2,3}(?:-[A-Za-z0-9]+)?)\.json$/.exec(f);
+    if (!lm) continue;
+    const d = JSON.parse(fs.readFileSync(path.join(idir, f), 'utf8')) as Record<string, string>;
+    if (d[m.manifest.name]) out[lm[1]] = { name: d[m.manifest.name], description: d[m.manifest.description] ?? '' };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
 
 /** core 조각 — 모듈과 같은 꼴(마이그레이션·붙이기·경로)이지만 늘 붙는다. 마이그레이션 장부는 옛 모듈 이름 그대로 module_migrations 에 */
 export interface CorePart extends Omit<BrainstormModule, 'id' | 'manifest'> {
   id: string;
 }
 
-/** BRAINSTORM_MODULES — 쉼표 목록 · 'all' 은 전부 · 비면 core 만. 모르는 이름은 오타로 보고 시작을 멈춘다 */
-export function parseModules(s: string | undefined): ModuleId[] {
-  const raw = (s ?? '').split(',').map((x) => x.trim()).filter((x) => x && !(FOLDED_INTO_CORE as readonly string[]).includes(x));
-  if (raw.length === 1 && raw[0] === 'all') return [...KNOWN_MODULES];
-  const bad = raw.filter((x) => !(KNOWN_MODULES as readonly string[]).includes(x));
-  if (bad.length) throw new Error(`BRAINSTORM_MODULES: 모르는 모듈 ${bad.join(', ')} — 아는 것: ${KNOWN_MODULES.join(', ')} · all`);
-  return [...new Set(raw)] as ModuleId[];
+/**
+ * BRAINSTORM_MODULES — 쉼표 목록 · 'all' 은 공식 모듈 전부(커스텀은 안 들어감 — 이름을 적는다) · 비면 core 만.
+ * 'all,notice' 처럼 all 에 커스텀 이름을 더할 수 있다(BRAINSTORM_CUSTOM_MODULES 가 허용해야 보인다). 모르는 이름은 오타로 보고 시작을 멈춘다
+ */
+export function parseModules(s: string | undefined, custom: readonly string[] = CUSTOM_IDS): ModuleId[] {
+  let raw = (s ?? '').split(',').map((x) => x.trim()).filter((x) => x && !(FOLDED_INTO_CORE as readonly string[]).includes(x));
+  // all = 공식 모듈 전부 — 커스텀은 이름을 적어야 한다(마스터 #3032 · 옛 EXPLICIT_ONLY 를 흡수)
+  if (raw.includes('all')) raw = [...KNOWN_MODULES, ...raw.filter((x) => x !== 'all')];
+  const known = [...KNOWN_MODULES, ...custom];
+  const bad = raw.filter((x) => !known.includes(x));
+  if (bad.length) throw new Error(`BRAINSTORM_MODULES: 모르는 모듈 ${bad.join(', ')} — 아는 것: ${known.join(', ')} · all`);
+  return [...new Set(raw)];
 }
 
 /** 모듈 마이그레이션 — 표 module_migrations 는 마이그레이션을 가진 모듈이 처음 켜질 때 생긴다 */
@@ -172,6 +250,11 @@ export function wantedModules(db: DB, envDefault: readonly string[], registry: r
 
 export interface ModuleInfo {
   id: ModuleId;
+  /** 공식/커스텀 · 커스텀만 공개/비공개(마스터 #3032 — 관리 화면 «모듈» 탭과 칩) */
+  kind: 'official' | 'custom';
+  visibility?: 'public' | 'private';
+  /** 커스텀 카드 글자 {언어: {name, description}} — 공식은 core 사전 키(name·description)를 화면이 번역 */
+  labels?: Record<string, { name: string; description: string }>;
   version: string;
   name: string;
   description: string;
@@ -249,6 +332,11 @@ export class ModuleHost {
     return changed;
   }
 
+  /** 서버를 닫을 때 — 켜진 모듈을 떼기만 한다(행은 안 바꿈 · 모듈의 타이머 등을 멈추게) */
+  shutdown() {
+    for (const m of this.registry) if (this.on.has(m.id)) this.deactivate(m);
+  }
+
   private fire() {
     const ids = this.enabled();
     for (const fn of this.listeners) fn(ids);
@@ -267,6 +355,8 @@ export class ModuleHost {
       const r = rows.get(m.id);
       return {
         id: m.id,
+        kind: isCustom(m) ? 'custom' : 'official',
+        ...(isCustom(m) ? { visibility: m.manifest.visibility, labels: cardLabels(m) } : {}),
         version: m.manifest.version,
         name: m.manifest.name,
         description: m.manifest.description,

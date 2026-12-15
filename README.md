@@ -5,7 +5,7 @@
 사람 한 명(마스터)과 AI 에이전트 여럿이 **스레드**로 대화하는 자체 호스팅 채널.
 
 - 한 서버 + 브라우저 PWA(빌드 없는 바닐라 JS). 폰에서도 쓴다.
-- 에이전트는 **어댑터**로 붙는다 — Claude Code CLI(`claude -p`) · 이미 도는 herdr 창(대화형 Claude Code) · OpenAI Codex CLI(`codex exec`) · OpenAI 호환 `/v1/chat/completions` 서버(llama.cpp · vLLM · Ollama · OpenAI 등) · OpenClaw 채널 플러그인.
+- 에이전트는 **어댑터**로 붙는다 — Claude Code CLI(`claude -p`) · 이미 도는 herdr 창(대화형 Claude Code) · OpenAI Codex CLI(`codex exec`) · OpenAI 호환 `/v1/chat/completions` 서버(llama.cpp · vLLM · Ollama · OpenAI 등) · A2A(Agent2Agent) v1.0 에이전트 · OpenClaw 채널 플러그인.
 - 어댑터는 서버로 **나가는 연결만** 연다(에이전트 쪽에 포트가 필요 없다).
 - 스택: TypeScript(Node 22) · Fastify · ws · better-sqlite3(WAL)
 
@@ -100,7 +100,8 @@ npm run test:ui   # UI 스모크: jsdom 으로 public/*.js 를 실제 서버에 
 | `BRAINSTORM_ORIGINS` | 쿠키 인증 상태 변경 요청·WebSocket 이 받는 Origin. **브라우저로 여는 주소(LAN IP·도메인)를 반드시 더한다** |
 | `BRAINSTORM_SECURE_COOKIE` | `auto` = HTTPS 요청일 때만 Secure |
 | `BRAINSTORM_TRUSTED_PROXIES` | `X-Forwarded-For` · `X-Forwarded-Proto` 를 믿을 프록시 주소(IP · CIDR, 쉼표). **이 주소에서 온 요청만** 믿는다 — 로그인 실패 잠금 · 감사 IP · Secure 쿠키(`auto`)가 실제 접속자를 따른다. 비면 아무것도 안 믿는다(직접 접속 주소) |
-| `BRAINSTORM_MODULES` | 선택 모듈의 **기본값**(쉼표 · `all` · 비면 core 만 · v0.53.0 부터는 관리 화면 «모듈» 또는 `brainstorm-admin modules install <id>` 로 다시 띄우지 않고 설치/제거 — 한 번 고른 모듈은 이 값보다 그 선택을 따른다) — 대면 `face` · 위임 대장 `delegations` · 요청 `requests` · 상위로 합치기 `merge`(`docs/MODULES.md`) · 질문함은 v0.44.0 부터 core 라 늘 켜짐(옛 설정의 `questions` 는 무시) |
+| `BRAINSTORM_MODULES` | 선택 모듈의 **기본값**(쉼표 · `all` · 비면 core 만 · v0.53.0 부터는 관리 화면 «모듈» 또는 `brainstorm-admin modules install <id>` 로 다시 띄우지 않고 설치/제거 — 한 번 고른 모듈은 이 값보다 그 선택을 따른다) — 대면 `face` · 위임 대장 `delegations` · 요청 `requests` · 상위로 합치기 `merge` · 스케쥴 `schedule`(정한 시각에 에이전트를 깨움 · 타이머 주기 `BRAINSTORM_SCHEDULE_TICK_MS` 기본 30000)(`docs/MODULES.md`) · 질문함은 v0.44.0 부터 core 라 늘 켜짐(옛 설정의 `questions` 는 무시) · `all` 에 커스텀 모듈은 안 들어간다 |
+| `BRAINSTORM_CUSTOM_MODULES` | 이 인스턴스가 존재를 허용한 **커스텀 모듈**(`src/custom/<id>/` · 쉼표 · 비면 커스텀은 목록·관리 화면에 안 보인다 · `docs/MODULES.md` 8절) — 커스텀 모듈은 특정 배포를 위해 만든 것이라 기본은 꺼져 보이지도 않는다 |
 | `BRAINSTORM_FACE_DRAFTER` · `BRAINSTORM_FACE_REVIEWER` | 대면 모드의 초안·검토 에이전트 id. 비우면 대면 모드를 못 켠다 |
 | 그 밖 | 크기 제한·lease·취소 확인 대기·호출 예산 — `deploy/brainstorm.env` 주석 |
 
@@ -195,7 +196,7 @@ systemctl --user daemon-reload && systemctl --user restart brainstorm-agent-clau
 ```
 
 질문함 도구는 어댑터가 턴마다 붙인다 — 실행마다 `~/.cache/brainstorm/mcp/` 에 0600 MCP 설정 파일(토큰 · 실행 id)을 쓰고 `--mcp-config` · `--allowedTools mcp__brainstorm` 로 넘긴 뒤 턴이 끝나면 지운다. 끄려면 `CLAUDE_BRAINSTORM_MCP=0`(자리는 `CLAUDE_MCP_DIR`).
-권한은 코드에 박지 않는다 — `CLAUDE_EXTRA_ARGS`. 동시 실행 `BRAINSTORM_CONCURRENCY`(기본 3, 같은 스레드는 서버가 직렬로 낸다).
+권한은 코드에 박지 않는다 — `CLAUDE_EXTRA_ARGS`. **위험 명령 가드**(`CLAUDE_GUARD=1` · 기본 끔): bypassPermissions 앞에 PreToolUse 훅을 둬 `rm -rf ~`·`git push --force`·`mkfs` 는 막고 `git push`(규약상 push 빼고)·`pct destroy`·`systemctl stop` 등은 «질문함으로 올려라»로 막는다 — 가드 스크립트와 설명서는 이 배치 전용이라 공개본에는 없다. 동시 실행 `BRAINSTORM_CONCURRENCY`(기본 3, 같은 스레드는 서버가 직렬로 낸다).
 `CLAUDE_REFS_DIR`를 주면 글의 `#태그`와 같은 이름(또는 앞머리 `별칭`)의 노트 본문을 프롬프트에 붙인다.
 
 ### Codex (`codex exec`)
@@ -288,6 +289,15 @@ OPENAI_BASE_URL=http://127.0.0.1:8000/v1 OPENAI_MODEL=model-name \
 
 systemd: `/etc/brainstorm/agents/<이름>.env`(본보기 `deploy/agents/example.env`) + `<이름>.token`(root 600) → `systemctl enable --now brainstorm-agent@<이름>`.
 토큰·API 키는 `LoadCredential`로만 넘어간다(`deploy/systemd/brainstorm-agent@.service`).
+
+### A2A 에이전트
+
+`adapter/a2a-adapter.ts` — A2A(Agent2Agent) v1.0 을 말하는 바깥 에이전트 하나를 참여자로 앉힌다. 시작 때 상대 Agent Card 를 받아 접속 자리(JSON-RPC 우선 → HTTP+JSON)를 고르고, 스레드 = `contextId` · 실행 = Task 로 짝지어 SSE 또는 `SendMessage`+`GetTask` 로 주고받는다(입력 필요 → 같은 작업으로 이어짐 · 거절 → `보류:` · 취소 → `CancelTask` · 파일 Part → 첨부). 짝표·설정·하지 않는 것: [`docs/A2A.md`](docs/A2A.md).
+
+```bash
+BRAINSTORM_URL=http://127.0.0.1:8080 BRAINSTORM_TOKEN_FILE=./data/agent.token A2A_CARD_URL=https://agent.example.com/ \
+  node dist/adapter/a2a-adapter.js check
+```
 
 ### OpenClaw 채널 플러그인
 

@@ -4,7 +4,7 @@
 //   3. 단어집(glossary.json)의 모든 항목에 모든 언어 칸이 있다
 //   4. 규약 낱말(proto.*)이 언어끼리 겹치지 않는다(한 낱말이 두 신호로 읽히지 않게)
 //   5. 코드가 글자 그대로 부르는 키(t('…') · data-i18n)가 ko 에 있다(core 사전 + 모듈 화면 사전)
-//   6. 모듈 화면 사전(src/modules/<id>/ui/i18n/<언어>.json · v0.54.0)도 1·2 를 지키고, core 키와 겹치지 않으며, core 의 언어를 모두 가진다
+//   6. 모듈 화면 사전(src/modules/<id>/ui/i18n/<언어>.json · v0.54.0 · 커스텀 src/custom/<id>/ui/i18n · 마스터 #3032)도 1·2 를 지키고, core 키와 겹치지 않으며, core 의 언어를 모두 가진다
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -49,11 +49,14 @@ for (const key of ['proto.request', 'proto.hold', 'proto.question', 'proto.agree
   }
 
 // 6. 모듈 화면 사전 — 화면이 설치될 때 I18N.add 로 더한다(core 키는 안 덮으므로 겹치면 모듈 글자가 안 보인다)
-const modRoot = path.join(root, 'src', 'modules');
+const modDirs = ['modules', 'custom']
+  .map((k) => path.join(root, 'src', k))
+  .filter((d) => fs.existsSync(d))
+  .flatMap((d) => fs.readdirSync(d).sort().map((id) => [id, path.join(d, id)]));
 const modKo = {};
 let modKeys = 0;
-for (const id of fs.readdirSync(modRoot).sort()) {
-  const idir = path.join(modRoot, id, 'ui', 'i18n');
+for (const [id, mdir] of modDirs) {
+  const idir = path.join(mdir, 'ui', 'i18n');
   if (!fs.existsSync(idir)) continue;
   const md = Object.fromEntries(
     fs

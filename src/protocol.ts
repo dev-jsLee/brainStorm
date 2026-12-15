@@ -72,6 +72,66 @@ export interface Participant {
   is_master: boolean;
   /** 끈 참여자(이름 사전에만 나온다) */
   disabled?: boolean;
+  /** 자기소개(마이그레이션 24 · A2A Agent Card 꼴) — 있을 때만 실린다 */
+  description?: string;
+  /** 할 줄 아는 일(A2A AgentSkill 꼴) — 있을 때만 실린다 */
+  skills?: ParticipantSkill[];
+}
+
+/** A2A AgentSkill 의 부분집합(id·name·description·tags) — 참여자 자기소개에 쓴다 */
+export interface ParticipantSkill {
+  id: string;
+  name: string;
+  description?: string;
+  tags?: string[];
+}
+
+/** 자기소개 칸 한도 — 서버 검사와 화면이 같이 본다 */
+export const CARD_LIMITS = { description: 2000, skills: 32, id: 100, name: 120, skillDescription: 1000, tags: 12, tag: 60 } as const;
+
+/**
+ * 자기소개 칸 다듬기(A2A 카드 → 참여자 · 관리 화면 → 참여자 둘 다). 모양이 틀리면 Error(메시지 = 사유).
+ * 빈 문자열·빈 배열은 null(지움). 남는 칸(examples·inputModes 등)은 버린다.
+ */
+export function normalizeCard(input: { description?: unknown; skills?: unknown }): { description: string | null; skills: ParticipantSkill[] | null } {
+  const L = CARD_LIMITS;
+  const str = (v: unknown, what: string, max: number): string => {
+    if (typeof v !== 'string') throw new Error(`${what}: string`);
+    const x = v.replace(/\r\n?/g, '\n').trim();
+    if (x.length > max) throw new Error(`${what}: ≤${max}`);
+    return x;
+  };
+  let description: string | null = null;
+  if (input.description !== undefined && input.description !== null) description = str(input.description, 'description', L.description) || null;
+  let skills: ParticipantSkill[] | null = null;
+  if (input.skills !== undefined && input.skills !== null) {
+    if (!Array.isArray(input.skills)) throw new Error('skills: array');
+    if (input.skills.length > L.skills) throw new Error(`skills: ≤${L.skills}`);
+    const seen = new Set<string>();
+    skills = input.skills.map((raw, i) => {
+      if (!raw || typeof raw !== 'object') throw new Error(`skills[${i}]: object`);
+      const o = raw as Record<string, unknown>;
+      const name = str(o.name ?? o.id ?? '', `skills[${i}].name`, L.name);
+      const id = str(o.id ?? name, `skills[${i}].id`, L.id);
+      if (!id || !name) throw new Error(`skills[${i}]: id/name required`);
+      if (seen.has(id)) throw new Error(`skills[${i}].id: duplicate`);
+      seen.add(id);
+      const sk: ParticipantSkill = { id, name };
+      if (o.description !== undefined && o.description !== null) {
+        const d = str(o.description, `skills[${i}].description`, L.skillDescription);
+        if (d) sk.description = d;
+      }
+      if (o.tags !== undefined && o.tags !== null) {
+        if (!Array.isArray(o.tags)) throw new Error(`skills[${i}].tags: array`);
+        const tags = [...new Set(o.tags.map((t, j) => str(t, `skills[${i}].tags[${j}]`, L.tag)).filter(Boolean))];
+        if (tags.length > L.tags) throw new Error(`skills[${i}].tags: ≤${L.tags}`);
+        if (tags.length) sk.tags = tags;
+      }
+      return sk;
+    });
+    if (!skills.length) skills = null;
+  }
+  return { description, skills };
 }
 
 export type ThreadKind = 'room' | 'thread';
@@ -170,6 +230,9 @@ export interface AgentConnection extends AgentStatus {
   runs: { active: number; last_at: number | null; last_state: RunState | null };
   /** 마스터가 정한 모델(2026-11-04) — null 이면 어댑터 기본값 */
   model: string | null;
+  /** 자기소개(마이그레이션 24 · 비면 null / []) */
+  description: string | null;
+  skills: ParticipantSkill[];
   /** 최근 실행이 실제로 쓴 런타임·모델(어댑터 보고) */
   last_model: { runtime: string | null; model: string | null } | null;
 }
@@ -339,6 +402,12 @@ export type WsNotice =
   | { t: 'delegation'; id: string; status: DelegationStatus }
   | { t: 'face'; thread_id: string; round_id: string; state: FaceState }
   | { t: 'question'; id: string; thread_id: string; status: QuestionStatus }
+  /** 손님 요청함 모듈(guestreq · 마스터 #3030) — 스레드에 안 묶인 알림 · 화면은 목록을 다시 읽는다 */
+  | { t: 'guestreq'; id: string; status: string }
+  /** 공지 모듈(notice · 마스터 #3032) — 스레드에 안 묶인 알림 · 화면은 목록을 다시 읽는다(id 는 바뀐 공지 · 끌어오기 묶음이면 없음) */
+  | { t: 'notices'; id?: string }
+  /** 스케쥴 모듈(마스터 #3064) — 일정이 바뀌거나 회차가 돌았다. 화면이 GET /api/schedules 를 다시 받는다 */
+  | { t: 'schedules'; id: string }
   /** 모듈 설치/제거(마스터 #2098) — 화면은 /api/me 를 다시 받아 단추를 다시 그린다 */
   | { t: 'modules'; modules: string[] };
 

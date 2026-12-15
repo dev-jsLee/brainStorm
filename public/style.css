@@ -148,6 +148,15 @@ body.rail-collapsed #rail-btn .i-close { display: none; }
 .menu-item.active svg { color: var(--accent-700); }
 .mi-label { overflow: hidden; text-overflow: ellipsis; }
 #sidebar { flex: 1 1 auto; min-height: 240px; overflow-y: auto; overflow-x: hidden; padding: 12px 10px 14px; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); }
+/* 대화 목록 탭(마스터 #2935): 하단 탭으로 메인 채팅방·태그·스레드 절 중 하나만 보인다 · 검색은 메인·스레드 탭에서만 */
+#sidebar[data-side-tab="room"] :is(.side-tags, .side-threads),
+#sidebar[data-side-tab="tags"] :is(.side-rooms, .side-threads, #search),
+#sidebar[data-side-tab="threads"] :is(.side-rooms, .side-tags) { display: none !important; }
+#side-tabs { flex: none; position: sticky; bottom: 0; z-index: 2; display: flex; gap: 4px; padding: 6px 10px; background: var(--bg); border-top: 1px solid var(--line); }
+.side-tab { flex: 1 1 0; min-width: 0; min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--muted, var(--fg)); font-size: 13px; white-space: nowrap; overflow: hidden; }
+.side-tab span { overflow: hidden; text-overflow: ellipsis; }
+.side-tab:hover { color: var(--fg); background: var(--active); }
+.side-tab[aria-selected="true"] { color: var(--accent-700); background: var(--active); font-weight: 600; }
 #nav-foot { flex: none; margin-top: auto; border-top: 1px solid var(--line); padding: 6px 0; }
 #nav-foot:empty { display: none; }
 /* «대화 목록» 제목은 화면 읽기용으로만 — 절 머리(채팅방·태그·스레드)가 Claude 의 «Recents» 자리 · 닫기는 ☰·Esc·바깥 누름 */
@@ -163,6 +172,7 @@ body.rail-collapsed #rail-btn .i-close { display: none; }
   body.rail-collapsed .menu-group { font-size: 0; padding: 0; margin: 8px 6px; width: 28px; border-top: 1px solid var(--line); }
   body.rail-collapsed .menu-label + .menu-group { display: none; }
   body.rail-collapsed #sidebar { display: none !important; }
+  body.rail-collapsed #side-tabs { display: none !important; }
   body.rail-collapsed .menu-lang { padding: 6px 4px; }
 }
 #search { width: 100%; height: 36px; padding-left: 32px; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 10px center / 15px; }
@@ -436,7 +446,7 @@ body.rail-collapsed #rail-btn .i-close { display: none; }
 .work.mode-page .conv-item.active:not(.tag-item) { border-color: transparent; }
 .work.mode-page .conv-item.active:not(.tag-item) .ttl { font-weight: 400; }
 /* 태그 방(마스터 #1700): 대화 목록은 채팅방(메인)·태그 절만 — 검색·스레드 목록은 숨김 */
-.work.mode-tag #search, .work.mode-tag .side-threads { display: none !important; }
+.work.mode-tag #search { display: none !important; }
 #tag-page { overflow-x: hidden; }
 /* 가장 아래로(마스터 #1700) — 대화·태그 방 스크롤 칸의 우하단에 뜬다. 자리는 app.js 가 칸 위치로 맞춘다 */
 .to-bottom { position: fixed; z-index: 20; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg); color: var(--fg); box-shadow: var(--shadow-lg); display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; }
@@ -569,6 +579,13 @@ body.rail-collapsed #rail-btn .i-close { display: none; }
 .md-head { flex-wrap: wrap; row-gap: 6px; }
 .md-card .md-desc { margin: 8px 0 4px; }
 .md-card .md-toggle { white-space: nowrap; }
+.md-tabs { display: flex; gap: 2px; margin: 4px 0 6px; border-bottom: 1px solid var(--line); }
+.md-tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 9px 8px; color: var(--muted); font-size: 14px; }
+.md-tabs button[aria-selected="true"] { color: var(--accent-700); border-bottom-color: var(--accent); font-weight: 600; }
+.md-tabs .menu-count { position: static; margin-left: 4px; }
+.md-tab-note { margin: 0 0 10px; }
+.md-vis-public { border-color: var(--accent); color: var(--accent-700); }
+.md-vis-private { border-style: dashed; }
 .ag-ready { margin: 6px 0 10px; color: var(--muted); }
 .pill.ag-seen { color: var(--ok); border-color: currentColor; } .pill.ag-revoked, .pill.ag-no_credential { color: var(--danger); border-color: currentColor; } .pill.ag-never { color: var(--wait-fg); border: 1px dashed var(--wait); }
 .ag-creds { width: 100%; margin-top: 10px; }
@@ -586,6 +603,11 @@ body.rail-collapsed #rail-btn .i-close { display: none; }
 .mb-bulk input[type=search] { min-width: 12em; flex: 1 1 14em; max-width: 24em; }
 #mb-status { margin-top: 10px; }
 .ag-card .alertish { color: var(--danger); font-weight: 600; }
+/* 자기소개(v0.56.0 · A2A Agent Card 꼴) */
+.ag-card-edit summary { cursor: pointer; }
+.ag-card-edit label { display: block; margin-top: 6px; }
+.ag-card-edit textarea { display: block; width: 100%; max-width: 640px; box-sizing: border-box; font: inherit; }
+.ag-card-edit .small-btn { margin-top: 6px; }
 
 /* 로그인: 가운데 380px 열 · 큰 브랜드 · 헤어라인 · 주 버튼 전체 폭 */
 #login-view { min-height: calc(100% - var(--top-h)); display: grid; place-items: center; padding: 0 28px 80px; }
@@ -613,6 +635,7 @@ body.rail-collapsed #rail-btn .i-close { display: none; }
   body:not(.show-sidebar) .menu-group { font-size: 0; padding: 0; margin: 8px 6px; width: 28px; border-top: 1px solid var(--line); }
   body:not(.show-sidebar) .menu-label + .menu-group { display: none; }
   body:not(.show-sidebar) #sidebar { display: none !important; }
+  body:not(.show-sidebar) #side-tabs { display: none !important; }
   body:not(.show-sidebar) .menu-lang { padding: 6px 4px; }
   body:not(.show-sidebar) .ver-badge:not(.stale) { display: none; }
   body:not(.show-sidebar) .ver-badge { justify-content: center; padding: 6px 4px; }
@@ -975,3 +998,17 @@ body.rail-collapsed .ver-badge .ver-txt, body.rail-collapsed .ver-badge .ver-mor
   .conn { font-size: 0; }
   .conn.off { padding: 0; border: none; }
 }
+
+/* 다이어그램(v0.60.0 · 마스터 #2924) — ```mermaid · ```flowchart 를 그림으로. 그림은 <img>(SVG) · 넓으면 제 칸 안에서 가로로 민다 */
+.body .diagram { margin: 6px 0; padding: 8px 10px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.body .diagram-tools { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 4px; }
+.body .diagram-btn { font-size: 12px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; white-space: nowrap; }
+.body .diagram-btn:hover { border-color: currentColor; }
+.body .diagram-view { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.body .diagram-img { display: block; max-width: 100%; height: auto; margin: 0 auto; cursor: zoom-in; }
+.body .diagram-note { font-size: 12px; padding: 2px 0; }
+.body .diagram.failed { padding: 4px 10px; border-style: dashed; }
+.diagram-zoom { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, 0.72); overflow: auto; display: flex; padding: 24px; cursor: zoom-out; touch-action: pinch-zoom pan-x pan-y; }
+.diagram-zoom img { margin: auto; background: #fff; border-radius: 8px; padding: 12px; max-width: none; min-width: min(100%, 900px); height: auto; cursor: default; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .diagram-zoom img { background: #1e1e1e; } }
+:root[data-theme="dark"] .diagram-zoom img { background: #1e1e1e; }

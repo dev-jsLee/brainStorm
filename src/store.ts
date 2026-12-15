@@ -54,6 +54,7 @@ import {
   type RequestPair,
   type ClaimHoldNotice,
   ANSWER_STAMP_RE,
+  normalizeCard,
   stripAnswerStamp,
   type ClaimFace,
   type FaceIssue,
@@ -187,7 +188,18 @@ export type Row = Record<string, any>;
 export const now = () => Date.now();
 
 function toParticipant(r: Row): Participant {
-  return r.disabled_at ? { id: r.id, kind: r.kind, name: r.name, is_master: !!r.is_master, disabled: true } : { id: r.id, kind: r.kind, name: r.name, is_master: !!r.is_master };
+  const p: Participant = r.disabled_at ? { id: r.id, kind: r.kind, name: r.name, is_master: !!r.is_master, disabled: true } : { id: r.id, kind: r.kind, name: r.name, is_master: !!r.is_master };
+  // 자기소개(마이그레이션 24) — 있을 때만 싣는다(옛 참여자·옛 응답 꼴 그대로)
+  if (r.description) p.description = r.description;
+  if (r.skills) {
+    try {
+      const sk = JSON.parse(r.skills);
+      if (Array.isArray(sk) && sk.length) p.skills = sk;
+    } catch {
+      /* 깨진 값은 없는 것으로 */
+    }
+  }
+  return p;
 }
 
 function toThread(r: Row): Thread {
@@ -732,6 +744,47 @@ export class Store {
     return p;
   }
 
+  /**
+   * 자기소개(A2A Agent Card 꼴 · 마이그레이션 24 · 마스터 #2297) 바꾸기 — 에이전트만 대상.
+   * 마스터는 어느 에이전트든 · 에이전트는 자기 것만(A2A 어댑터가 상대 카드에서 채운다). 준 칸만 바꾼다(undefined = 그대로 · null/빈 값 = 지움).
+   */
+  setParticipantCard(pr: Principal, id: string, input: { description?: unknown; skills?: unknown }): Participant {
+    const self = pr.participant.id === id;
+    if (!pr.participant.is_master && !self)
+      this.deny(pr, new ApiError(403, 'forbidden', 'master or self only'), { action: 'participant.card', target_type: 'participant', target_id: id });
+    const p = this.getParticipant(id);
+    if (!p || p.kind !== 'agent') throw new ApiError(404, 'not_found', 'agent not found');
+    let card: ReturnType<typeof normalizeCard>;
+    try {
+      card = normalizeCard({ description: input?.description ?? null, skills: input?.skills ?? null });
+    } catch (e) {
+      throw new ApiError(400, 'bad_card', (e as Error).message, undefined, { key: 'err.bad_card' });
+    }
+    const sets: string[] = [];
+    const vals: unknown[] = [];
+    if (input && 'description' in input) {
+      sets.push('description = ?');
+      vals.push(card.description);
+    }
+    if (input && 'skills' in input) {
+      sets.push('skills = ?');
+      vals.push(card.skills ? JSON.stringify(card.skills) : null);
+    }
+    if (!sets.length) return p;
+    const before = { description: p.description ?? null, skills: p.skills?.map((x) => x.id) ?? [] };
+    this.db.prepare(`UPDATE participants SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
+    const q = this.getParticipant(id)!;
+    const after = { description: q.description ?? null, skills: q.skills?.map((x) => x.id) ?? [] };
+    if (JSON.stringify([p.description ?? null, p.skills ?? null]) !== JSON.stringify([q.description ?? null, q.skills ?? null])) {
+      // 감사엔 설명 길이·skill id 만(본문을 넣지 않는다 — 정책 9)
+      const brief = (x: typeof before) => ({ description_chars: x.description?.length ?? 0, skills: x.skills });
+      this.audit({ actor: this.actorOf(pr), action: 'participant.card', target_type: 'participant', target_id: id, result: 'ok', before: brief(before), after: brief(after) });
+      for (const t of this.db.prepare('SELECT thread_id FROM thread_members WHERE participant_id = ?').all(id) as Row[])
+        this.emit({ notice: { t: 'thread', thread_id: t.thread_id }, threadId: t.thread_id });
+    }
+    return q;
+  }
+
   getParticipant(id: string): Participant | null {
     const r = this.db.prepare('SELECT * FROM participants WHERE id = ? AND disabled_at IS NULL').get(id) as Row | undefined;
     return r ? toParticipant(r) : null;
@@ -975,6 +1028,9 @@ export class Store {
         last_denied: denied ? { at: denied.last_at, reason: denied.reason, count: denied.repeat_count } : null,
         runs: { active: runs.active ?? 0, last_at: runs.last_at ?? null, last_state: (lastRun?.state as RunState) ?? null },
         model: this.agentModel(a.id),
+        // 자기소개(마이그레이션 24) — 관리 화면 편집 칸
+        description: this.getParticipant(a.id)?.description ?? null,
+        skills: this.getParticipant(a.id)?.skills ?? [],
         last_model: lastModel ? { runtime: (lastModel.runtime as string) ?? null, model: (lastModel.actual_model as string) ?? null } : null,
       };
     });
@@ -1020,6 +1076,21 @@ export class Store {
     const r = this.db.prepare('SELECT * FROM participants WHERE is_master = 1 AND disabled_at IS NULL').get() as Row | undefined;
     if (!r || !r.passphrase_hash || typeof pass !== 'string' || pass.length > 256) return null;
     if (!verifyPassphrase(pass, r.passphrase_hash)) return null;
+    const token = randomToken('bss');
+    const exp = now() + this.cfg.webSessionDays * 86_400_000;
+    this.db
+      .prepare('INSERT INTO web_sessions(id_hash, participant_id, created_at, expires_at, last_seen_at) VALUES (?,?,?,?,?)')
+      .run(sha256(token), r.id, now(), exp, now());
+    return { sessionToken: token, participant: toParticipant(r), expiresAt: exp };
+  }
+
+  /**
+   * 앞단 신원 머리 로그인(마스터 #2900) 전용 — 믿는 앞단이 이 인스턴스 주인임을 확인한 뒤에만 부른다(검사는 app.ts `/api/auth/proxy`).
+   * 패스프레이즈 로그인과 같은 길이의 마스터 웹 세션. 마스터가 없거나 꺼졌으면 400 no_master
+   */
+  createProxySession(): { sessionToken: string; participant: Participant; expiresAt: number } {
+    const r = this.db.prepare('SELECT * FROM participants WHERE is_master = 1 AND disabled_at IS NULL').get() as Row | undefined;
+    if (!r) throw new ApiError(400, 'no_master');
     const token = randomToken('bss');
     const exp = now() + this.cfg.webSessionDays * 86_400_000;
     this.db
@@ -1550,14 +1621,23 @@ export class Store {
     pr: Principal,
     threadId: string,
     input: PostInput,
+    /**
+     * @internal 모듈 안쪽 길 — HTTP·MCP 경로는 이 칸을 안 넘긴다.
+     * selfWake: 스케쥴 모듈(마스터 #3064·#3066)이 정한 시각에 «에이전트 자기 이름 · 출처 observation · 받는 이 = 자기 하나»로 올려 그 에이전트를 깨운다.
+     * 이때만 에이전트 글의 받는 이(agent_invocation_disabled)·호출 권한(can_invoke)·쓰기 권한(can_post) 검사를 건너뛴다 — 그 밖의 검사는 그대로
+     */
+    opts: { selfWake?: boolean } = {},
   ): { message: Message; duplicate: boolean; deliveries: string[]; invoke_paused: boolean; target: { id: string; title: string; kind: Thread['kind'] } } {
     const me = pr.participant;
+    const selfWake = !!opts.selfWake;
+    if (selfWake && (me.kind !== 'agent' || (input.source_kind ?? 'observation') !== 'observation' || !Array.isArray(input.recipients) || input.recipients.length !== 1 || input.recipients[0] !== me.id))
+      throw new Error('selfWake: agent author · source observation · recipients [self] only');
     // 사칭: 작성자는 서버가 인증으로 정한다. 다른 값을 내밀면 거절한다.
     const dn = (code: string, msg?: string, i18n?: ApiError['i18n']): never =>
       this.deny(pr, new ApiError(403, code, msg, undefined, i18n), { action: 'thread.post', target_type: 'thread', target_id: threadId, thread_id: threadId });
     if (input.author_id !== undefined && input.author_id !== me.id) dn('impersonation', 'author is set by the server');
     const thread = this.requireRead(pr, threadId, 'thread.post');
-    if (!me.is_master && !this.membership(threadId, me.id)?.can_post) dn('no_post_permission');
+    if (!me.is_master && !selfWake && !this.membership(threadId, me.id)?.can_post) dn('no_post_permission');
     if (thread.deleted_at) throw new ApiError(409, 'thread_deleted');
     if (thread.status !== 'open') throw new ApiError(409, 'thread_closed');
 
@@ -1624,8 +1704,8 @@ export class Store {
           action: 'request.create', target_type: 'thread', target_id: threadId, thread_id: threadId,
         });
       }
-    } else if (!human && recipients.length > 0) dn('agent_invocation_disabled', 'agent-to-agent invocation is disabled');
-    if (!request && recipients.length > 0 && !me.is_master && !this.membership(threadId, me.id)?.can_invoke) dn('no_invoke_permission');
+    } else if (!human && recipients.length > 0 && !selfWake) dn('agent_invocation_disabled', 'agent-to-agent invocation is disabled');
+    if (!request && !selfWake && recipients.length > 0 && !me.is_master && !this.membership(threadId, me.id)?.can_invoke) dn('no_invoke_permission');
     for (const r of recipients) {
       const p = this.getParticipant(r);
       if (!p || p.kind !== 'agent') throw new ApiError(400, 'bad_recipient', `${r} is not an agent`);

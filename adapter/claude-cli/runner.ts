@@ -6,7 +6,7 @@
 // 취소: AbortSignal → 프로세스 그룹에 SIGTERM, 5초 뒤 SIGKILL.
 // 시간 제한(마스터 2026-10-22 #820 뒤): 프롬프트 끝에 «턴 시각»(시작·끊기는 시각)을 붙이고, 자식 환경에 BRAINSTORM_THREAD_ID·BRAINSTORM_RUN_ID 를 넣는다(bs-job 이 읽는다).
 //   timeoutMs 에 끊기면 실패로 끝내지 않고 같은 세션을 --resume 해 «마무리 턴»을 한 번 돌린다(wrapUpMs · 0 이면 끔) — 그 답이 스레드에 올라간다. 마무리도 넘기면 실패.
-// 권한은 설정(extraArgs)이 정한다 — 이 파일은 정책을 박지 않는다.
+// 권한은 설정(extraArgs)이 정한다 — 이 파일은 정책을 박지 않는다. 위험 명령 가드(guard 옵션)는 그 앞의 PreToolUse 훅이다(docs/GUARD.md).
 // 경과: `--output-format stream-json --verbose` 로 사건을 줄 단위로 받아 «도구: Bash — 설명» · 답 첫 줄 · «생각하는 중»을 onProgress 로 넘긴다.
 //   마지막 `type:"result"` 줄은 json 출력과 같은 모양이라 결과 해석은 그대로다.
 // 비용: total_cost_usd 는 resume 한 세션의 누계다 — 직전 누계를 장부(costFile · 없으면 메모리)에 두고 이번 실행분만 cost_usd 로 낸다.
@@ -45,6 +45,46 @@ export interface ClaudeRunnerOptions {
   refs?: RefsOptions;
   /** brainStorm MCP(서버 POST /mcp · 마스터 #1865)를 턴마다 붙인다 — 실행마다 0600 설정 파일(토큰 · X-Brainstorm-Run)을 dir 에 쓰고 끝나면 지운다. 없으면 안 붙인다 */
   mcp?: { url: string; token: string; dir: string };
+  /** 위험 명령 가드(guard.ts · docs/GUARD.md) — 실행마다 PreToolUse 훅 하나만 든 0600 설정 파일을 dir 에 쓰고 `--settings` 로 넘긴 뒤 지운다. 없으면 끈다 */
+  guard?: GuardOptions;
+}
+
+export interface GuardOptions {
+  /** guard.js 경로(빌드된 dist) */
+  script: string;
+  /** node 실행 파일(기본 지금 도는 node) */
+  node?: string;
+  /** 실행마다 설정 파일을 쓰는 곳(700) */
+  dir: string;
+  /** 더하기 설정 파일(extra_deny·extra_ask·allow_push) */
+  config?: string;
+  /** 감사 JSONL */
+  audit?: string;
+  /** 통과도 감사에 적는다 */
+  auditAll?: boolean;
+  /** 가드 한 번의 최대 초(기본 20 · 넘으면 막는다) */
+  timeoutSec?: number;
+}
+
+const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/** 훅 명령 — 가드가 죽거나(비정상 종료) 늦으면 exit 2 로 막는다(Claude Code 는 실패한 훅을 통과시킨다 · docs/GUARD.md «실측») */
+export function guardHookCommand(g: GuardOptions): string {
+  const t = g.timeoutSec ?? 20;
+  const parts = ['timeout', String(t), shq(g.node ?? process.execPath), shq(g.script)];
+  if (g.config) parts.push('--config', shq(g.config));
+  if (g.audit) parts.push('--audit', shq(g.audit));
+  if (g.auditAll) parts.push('--audit-allow');
+  return `${parts.join(' ')} || { echo 'brainStorm 가드가 판정하지 못했다(비정상 종료·시간 초과) — 이 명령은 마스터 승인 대상으로 본다. 질문함 ask_question 으로 올리고 턴을 끝내라.' >&2; exit 2; }`;
+}
+
+/** 실행 하나의 가드 설정 파일(--settings) — 경로를 돌려준다 */
+export function writeGuardSettings(g: GuardOptions, runId: string): string {
+  fs.mkdirSync(g.dir, { recursive: true, mode: 0o700 });
+  const f = path.join(g.dir, `guard-${runId.replace(/[^\w-]/g, '_')}.json`);
+  const hook = { type: 'command', command: guardHookCommand(g), timeout: (g.timeoutSec ?? 20) + 10, onFailure: 'block' };
+  fs.writeFileSync(f, JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [hook] }] } }), { mode: 0o600 });
+  return f;
 }
 
 /** 실행 하나의 MCP 설정 파일(서버 이름 brainstorm · 도구는 mcp__brainstorm__*) — 경로를 돌려준다 */
@@ -63,12 +103,14 @@ export function sessionUuid(key: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${v}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-export function buildArgs(o: Pick<ClaudeRunnerOptions, 'extraArgs' | 'model'> & { appendSystemPrompt: string; mcpConfig?: string }, uuid: string, resume: boolean): string[] {
+export function buildArgs(o: Pick<ClaudeRunnerOptions, 'extraArgs' | 'model'> & { appendSystemPrompt: string; mcpConfig?: string; settings?: string }, uuid: string, resume: boolean): string[] {
   const a = ['-p', '--output-format', 'stream-json', '--verbose', resume ? '--resume' : '--session-id', uuid];
   if (o.appendSystemPrompt.trim()) a.push('--append-system-prompt', o.appendSystemPrompt);
   if (o.model) a.push('--model', o.model);
   // 질문함 도구는 권한 방식과 상관없이 쓸 수 있게 허용 목록에 넣는다(서버 쪽 권한·감사는 토큰이 정한다)
   if (o.mcpConfig) a.push('--mcp-config', o.mcpConfig, '--allowedTools', 'mcp__brainstorm');
+  // 가드 훅 — 사용자 설정의 훅과 합쳐진다(덮지 않는다)
+  if (o.settings) a.push('--settings', o.settings);
   return [...a, ...o.extraArgs];
 }
 
@@ -236,10 +278,20 @@ function runOnce(o: ClaudeRunnerOptions, req: TurnRequest, uuid: string, resume:
     } catch {
       mcpConfig = undefined; // 못 쓰면 MCP 없이 돈다(bs-ask 로 묻는다)
     }
+    // 가드를 켰는데 설정 파일을 못 쓰면 가드 없이 돌지 않는다 — 실행을 실패로 낸다
+    let settings: string | undefined;
+    if (o.guard)
+      try {
+        settings = writeGuardSettings(o.guard, req.runId);
+      } catch (e) {
+        if (mcpConfig) fs.rmSync(mcpConfig, { force: true });
+        return reject(new Error(`가드 설정 파일을 못 씀: ${(e as Error).message}`));
+      }
     const dropMcp = () => {
       if (mcpConfig) fs.rmSync(mcpConfig, { force: true });
+      if (settings) fs.rmSync(settings, { force: true });
     };
-    const child = spawn(o.bin, buildArgs({ ...o, model: req.model || o.model, appendSystemPrompt: append, mcpConfig }, uuid, resume), {
+    const child = spawn(o.bin, buildArgs({ ...o, model: req.model || o.model, appendSystemPrompt: append, mcpConfig, settings }, uuid, resume), {
       cwd: o.cwd,
       env: { ...(o.env ?? process.env), ...(req.threadId ? { BRAINSTORM_THREAD_ID: req.threadId } : {}), BRAINSTORM_RUN_ID: req.runId },
       stdio: ['pipe', 'pipe', 'pipe'],

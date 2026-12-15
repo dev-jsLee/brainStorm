@@ -4,13 +4,18 @@
 // 빠진 키는 ko 로, ko 에도 없으면 키 그대로 보인다(빠진 것이 눈에 띄게).
 'use strict';
 
+// 기준 경로(계정별 인스턴스 · 마스터 #2900): 서버가 index.html 에 <meta name="bs-base" content="/alice"> 를 넣는다 — 없으면 '' (지금과 똑같다).
+// 모든 주소는 BS_BASE + '/api/…' · 이 브라우저 저장소(localStorage·sessionStorage) 키는 bsKey() 로 — 같은 출처의 다른 인스턴스와 안 섞인다
+const BS_BASE = (document.querySelector('meta[name="bs-base"]')?.getAttribute('content') || '').replace(/\/$/, '');
+const bsKey = (k) => (BS_BASE ? `${BS_BASE}|${k}` : k);
+
 const I18N = (() => {
   const B = window.BS_I18N || { default: 'ko', langs: [{ code: 'ko', name: '한국어' }], dicts: { ko: {} } };
   const known = (l) => (l && B.dicts[l] ? l : l && B.dicts[String(l).split(/[-_]/)[0].toLowerCase()] ? String(l).split(/[-_]/)[0].toLowerCase() : null);
   function pick() {
     let saved = null;
     try {
-      saved = localStorage.getItem('bs.lang');
+      saved = localStorage.getItem(bsKey('bs.lang'));
     } catch {}
     if (known(saved)) return known(saved);
     for (const l of navigator.languages || [navigator.language]) if (known(l)) return known(l);
@@ -51,7 +56,7 @@ const I18N = (() => {
     /** 이 기기의 언어를 바꾼다(다시 읽어야 화면 전체가 바뀐다) */
     save(l) {
       try {
-        localStorage.setItem('bs.lang', l);
+        localStorage.setItem(bsKey('bs.lang'), l);
       } catch {}
     },
   };

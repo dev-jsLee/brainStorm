@@ -53,6 +53,7 @@
       <button type="button" class="menu-item" data-menu="convo" title="대화 작업" data-i18n-attr="title:html.menu.convo"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="mi-label" data-i18n="html.menu.convo">대화 작업</span></button>
       <button type="button" class="menu-item" data-menu="questions" title="질문함" data-i18n-attr="title:html.menu.questions"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg><span class="mi-label" data-i18n="html.menu.questions">질문함</span><span id="q-count" class="menu-count" aria-hidden="true" hidden></span></button>
       <button type="button" class="menu-item" data-menu="runs" title="실행 상태" data-i18n-attr="title:html.menu.runs"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg><span class="mi-label" data-i18n="html.menu.runs">실행 상태</span></button>
+      <span class="mod-slot" data-slot="menu-work"></span>
       <span class="menu-group" aria-hidden="true" data-i18n="html.menu.group.agents">에이전트</span>
       <button type="button" class="menu-item" data-menu="sessions" title="세션 교체" data-i18n-attr="title:html.menu.sessions"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg><span class="mi-label" data-i18n="html.menu.sessions">세션 교체</span></button>
       <button type="button" class="menu-item" data-menu="people" title="참여자" data-i18n-attr="title:html.menu.people"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="mi-label" data-i18n="html.menu.people">참여자</span></button>
@@ -65,17 +66,17 @@
       <button type="button" class="menu-item menu-logout" data-menu="logout" title="로그아웃" data-i18n-attr="title:html.logout"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg><span class="mi-label" data-i18n="html.logout">로그아웃</span></button>
     </nav>
 
-    <aside id="sidebar" aria-label="대화 목록" data-i18n-attr="aria-label:html.side.title">
+    <aside id="sidebar" data-side-tab="room" aria-label="대화 목록" data-i18n-attr="aria-label:html.side.title">
       <div class="side-head">
         <h2 data-i18n="html.side.title">대화 목록</h2>
         <button type="button" id="side-close" class="icon only-narrow" aria-label="대화 목록 닫기" data-i18n-attr="aria-label:html.side.close">×</button>
       </div>
       <input id="search" type="search" placeholder="검색" aria-label="대화 제목 검색" data-i18n-attr="placeholder:html.side.searchPh;aria-label:html.side.searchLabel" autocomplete="off">
-      <section class="side-sec">
+      <section class="side-sec side-rooms" id="side-pane-room" role="tabpanel" aria-labelledby="side-tab-room">
         <h3 class="sec" data-i18n="html.side.rooms">채팅방</h3>
         <div id="room-list"></div>
       </section>
-      <section class="side-sec">
+      <section class="side-sec side-tags" id="side-pane-tags" role="tabpanel" aria-labelledby="side-tab-tags">
         <div class="sec-row">
           <h3 class="sec" data-i18n="html.side.tags">태그</h3>
           <span class="sec-tools">
@@ -88,7 +89,7 @@
         <nav id="tag-list" aria-label="태그" data-i18n-attr="aria-label:html.side.tags"></nav>
         <label id="tag-default-row" class="small muted" hidden><span data-i18n="html.side.defaultAgent">대표 에이전트</span> <select id="tag-default-agent" aria-label="대표 에이전트" data-i18n-attr="aria-label:html.side.defaultAgent"></select></label>
       </section>
-      <section class="side-sec side-threads">
+      <section class="side-sec side-threads" id="side-pane-threads" role="tabpanel" aria-labelledby="side-tab-threads">
         <div class="sec-row">
           <h3 class="sec" data-i18n="html.side.threads">스레드</h3>
           <span class="sec-tools">
@@ -106,6 +107,12 @@
       </section>
       <p class="keys muted small" data-i18n="html.side.keys">단축키: Alt+1~9 수신 대상 켜고 끄기(칩 순서) · Alt+0 전체 · Enter·Ctrl+Enter 보내기 · Shift+Enter 줄바꿈</p>
     </aside>
+    <!-- 대화 목록 탭(마스터 #2935): 사이드바 하단에서 메인 채팅방·태그·스레드 중 하나만 보이게 전환 · 마지막 탭은 이 브라우저에 기억(bs.side-tab) -->
+    <div id="side-tabs" role="tablist" aria-label="대화 목록 탭" data-i18n-attr="aria-label:html.side.tabs">
+      <button type="button" role="tab" id="side-tab-room" class="side-tab" data-side-tab="room" aria-controls="side-pane-room" aria-selected="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span data-i18n="html.side.tab.room">메인</span></button>
+      <button type="button" role="tab" id="side-tab-tags" class="side-tab" data-side-tab="tags" aria-controls="side-pane-tags" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3 8 21"/><path d="M16 3l-2 18"/></svg><span data-i18n="html.side.tab.tags">태그</span></button>
+      <button type="button" role="tab" id="side-tab-threads" class="side-tab" data-side-tab="threads" aria-controls="side-pane-threads" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg><span data-i18n="html.side.tab.threads">스레드</span></button>
+    </div>
     <div id="nav-foot"></div>
     </div>
     <div id="nav-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="사이드바 너비 조정" title="끌어서 사이드바 너비 조정 · 두 번 누르면 기본 너비" data-i18n-attr="aria-label:html.side.resize;title:html.side.resizeTitle"></div>
@@ -307,7 +314,13 @@
       </div>
       <p class="note-box small" data-i18n="html.modules.note">선택 기능을 켜고 끕니다 — 서버를 다시 띄우지 않고 바로 먹습니다. 제거해도 그 모듈의 데이터는 지우지 않으며, 다시 설치하면 그대로 돌아옵니다.</p>
       <p id="md-server" class="faint small md-server"></p>
-      <div id="md-list" class="md-list"></div>
+      <!-- 공식 / 커스텀 탭(마스터 #3032 · docs/MODULES.md 8절) — 커스텀은 이 인스턴스가 허용한 것(BRAINSTORM_CUSTOM_MODULES)만 -->
+      <div class="md-tabs" role="tablist" aria-label="모듈 종류" data-i18n-attr="aria-label:html.modules.tabs">
+        <button type="button" role="tab" id="md-tab-official" data-md-tab="official" aria-controls="md-list" aria-selected="true" data-i18n="html.modules.tab_official">공식</button>
+        <button type="button" role="tab" id="md-tab-custom" data-md-tab="custom" aria-controls="md-list" aria-selected="false" tabindex="-1"><span data-i18n="html.modules.tab_custom">커스텀</span> <span id="md-custom-n" class="menu-count" hidden></span></button>
+      </div>
+      <p id="md-tab-note" class="faint small md-tab-note"></p>
+      <div id="md-list" class="md-list" role="tabpanel" aria-labelledby="md-tab-official"></div>
     </section>
 
     <section id="tag-page" class="page-sec" aria-label="태그 보기" data-i18n-attr="aria-label:html.tag.label" hidden>
@@ -466,6 +479,9 @@
       </div>
     </div>
   </div>
+
+  <!-- 모듈 화면 조각의 떠 있는 창(guestreq 요청함 등 · docs/MODULES.md 6.5) — 확인 상자보다 앞(같은 z 에서 확인 상자가 위) -->
+  <div class="mod-slot" data-slot="overlay"></div>
 
   <!-- 확인 상자 (실행 취소·세션 교체 등) -->
   <div id="confirm" class="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-h" aria-describedby="confirm-text" hidden>

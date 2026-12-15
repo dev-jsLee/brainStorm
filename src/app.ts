@@ -6,16 +6,30 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { Config } from './config.js';
+import { isLoopback, type Config } from './config.js';
 import { openDb, type DB } from './db.js';
 import { clientBundle, has, languages, normLang, t } from './i18n.js';
 import { mountMcp } from './mcp.js';
-import { migrateModule, ModuleHost, ModuleOff, ModuleUnknown, readModuleUi, type BrainstormModule } from './modules.js';
+import { migrateModule, ModuleHost, ModuleOff, ModuleUnknown, readModuleUi, visibleRegistry, type BrainstormModule } from './modules.js';
 import { questionsCore } from './questions/index.js';
 import { SERVER_COMMIT, SERVER_VERSION } from './version.js';
 import { ANON_ACTOR, ApiError, Store, type NoticeEvent, type Principal } from './store.js';
 
 const COOKIE = 'bs_session';
+// 기준 경로(마스터 #2900) 밖·`/alice` 꼭 그 주소를 맡는 안쪽 길 — rewriteUrl 이 바꿔 넣는다(밖에서 이 이름으로 와도 접두가 없으면 OUTSIDE 로 간다)
+const OUTSIDE = '/__bs_outside__';
+const TO_BASE = '/__bs_to_base__';
+
+/**
+ * 기준 경로 걷기(마스터 #2900): `BASE/…` → `/…` · `BASE` 그 자체(`?` 포함) → TO_BASE(→ `BASE/` 로 308) · 그 밖 → OUTSIDE(404).
+ * 글자 그대로 비교한다(대소문자·퍼센트 인코딩을 풀지 않는다) — 앞단 nginx 가 정규화한 주소만 들어오고, 다른 꼴은 밖으로 친다.
+ */
+export function stripBase(base: string, url: string): string {
+  if (!base) return url;
+  if (url.startsWith(base + '/')) return url.slice(base.length);
+  if (url === base || url.startsWith(base + '?')) return TO_BASE + url.slice(base.length);
+  return OUTSIDE;
+}
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -67,11 +81,15 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
   const db = openDb(cfg.dbPath);
   const store = new Store(db, cfg);
   // 모듈 설치 상태(마이그레이션 23 · 마스터 #2098): 행이 정답 · 없으면 env BRAINSTORM_MODULES
-  const host = new ModuleHost(db, store, cfg.modules, opts.registry);
+  // 보이는 모듈 = 공식 전부 + BRAINSTORM_CUSTOM_MODULES 가 허용한 커스텀(마스터 #3032) — 허용 밖 커스텀은 목록·설치·경로·화면 어디에도 없다
+  const host = new ModuleHost(db, store, cfg.modules, opts.registry ?? visibleRegistry(cfg.customModules));
 
   // 한 Fastify 핸들러를 여러 http.Server 에 건다 (127.0.0.1 + LAN 주소 등)
   let handler: http.RequestListener | null = null;
+  const BASE = cfg.basePath;
   const fastify = Fastify({
+    // 기준 경로(마스터 #2900): 접두를 걷은 주소로 길을 찾는다 — 설정이 없으면 rewriteUrl 자체를 안 건다(지금과 똑같다)
+    ...(BASE ? { rewriteUrl: (req: http.IncomingMessage) => stripBase(BASE, req.url ?? '/') } : {}),
     logger: opts.logger === false ? false : { level: cfg.logLevel },
     bodyLimit: cfg.httpBodyLimit,
     // 지정한 프록시에서 온 요청만 X-Forwarded-* 를 믿는다(proxy-addr — 오른쪽부터 믿는 주소를 걷어 낸 첫 주소가 req.ip). 비면 안 믿음
@@ -125,6 +143,29 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
     return reply.code(500).send({ error: 'internal' });
   });
 
+  /**
+   * 정적 파일에 기준 경로·앞단 로그인 표시를 넣는다(마스터 #2900) — 설정이 없으면 바이트 그대로(지금과 똑같다).
+   * index.html: `<meta name="bs-base">`(+ 앞단 로그인이면 `bs-proxy-auth`) · `href="/`·`src="/` 에 접두 · CSP `base-uri 'none'` 이라 <base> 는 안 쓴다.
+   * manifest: start_url·scope·id·아이콘 · css: `url(/` 에 접두. sw.js 는 그대로 — 제 scope 에서 접두를 읽는다
+   */
+  function withBase(file: string, buf: Buffer): Buffer {
+    if (!BASE && !cfg.proxyAuth) return buf;
+    let s = buf.toString('utf8');
+    if (file === 'index.html') {
+      const metas = `<meta name="bs-base" content="${BASE}">` + (cfg.proxyAuth ? '\n  <meta name="bs-proxy-auth" content="1">' : '');
+      s = s.replace('<meta charset="utf-8">', `<meta charset="utf-8">\n  ${metas}`);
+      if (BASE) s = s.replace(/\b(href|src)="\/(?!\/)/g, `$1="${BASE}/`);
+    } else if (file === 'manifest.webmanifest' && BASE) {
+      const m = JSON.parse(s);
+      m.id = m.start_url = m.scope = `${BASE}/`;
+      for (const ic of m.icons ?? []) if (typeof ic.src === 'string' && ic.src.startsWith('/')) ic.src = BASE + ic.src;
+      s = JSON.stringify(m, null, 2) + '\n';
+    } else if (file.endsWith('.css') && BASE) {
+      s = s.replace(/url\(\/(?!\/)/g, `url(${BASE}/`);
+    } else return buf;
+    return Buffer.from(s, 'utf8');
+  }
+
   function isSecure(req: FastifyRequest) {
     if (cfg.secureCookie === 'always') return true;
     if (cfg.secureCookie === 'never') return false;
@@ -155,17 +196,43 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
     req.principal = p;
   };
 
+  // ── 기준 경로 안쪽 길(마스터 #2900) ──
+  if (BASE) {
+    fastify.get(TO_BASE, async (req, reply) => {
+      const q = req.url.slice(TO_BASE.length); // '' 또는 '?…'
+      return reply.code(308).header('Location', `${BASE}/${q}`).send();
+    });
+    fastify.all(OUTSIDE, async (_req, reply) => reply.code(404).send({ error: 'not_found' }));
+  }
+
+  // 쿠키는 기준 경로 안에서만(마스터 #2900) — `/alice` 의 쿠키는 `/bob/` 에 안 실린다
+  const COOKIE_PATH = BASE || '/';
+
   // ── 정적 파일 (고정 목록만) ──
   const staticCache = new Map<string, Buffer>();
   for (const [route, file] of Object.entries(STATIC)) {
     fastify.get(route, async (_req, reply) => {
       let buf = staticCache.get(file);
       if (!buf) {
-        buf = fs.readFileSync(path.join(PUBLIC_DIR, file));
+        buf = withBase(file, fs.readFileSync(path.join(PUBLIC_DIR, file)));
         staticCache.set(file, buf);
       }
       reply.header('Content-Type', MIME[path.extname(file)] ?? 'application/octet-stream');
       reply.header('Cache-Control', file === 'sw.js' || file === 'index.html' ? 'no-cache' : 'max-age=300');
+      return reply.send(buf);
+    });
+  }
+
+  // 다이어그램 그리개(마스터 #2924): 빌드가 node_modules/mermaid 에서 public/vendor/ 로 복사한 것 — 있을 때만 길을 연다.
+  //   화면이 다이어그램을 처음 만날 때만 받는다(셸 캐시에 안 넣음). 내용은 판마다 같아 하루 캐시
+  const VENDOR = { '/vendor/mermaid.min.js': path.join(PUBLIC_DIR, 'vendor', 'mermaid.min.js') };
+  for (const [route, file] of Object.entries(VENDOR)) {
+    if (!fs.existsSync(file)) continue;
+    let buf: Buffer | null = null;
+    fastify.get(route, async (_req, reply) => {
+      buf ??= fs.readFileSync(file);
+      reply.header('Content-Type', MIME['.js']);
+      reply.header('Cache-Control', 'max-age=86400');
       return reply.send(buf);
     });
   }
@@ -259,9 +326,31 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
       httpOnly: true,
       sameSite: 'strict',
       secure: isSecure(req),
-      path: '/',
+      path: COOKIE_PATH,
       expires: new Date(res.expiresAt),
     });
+    return { participant: res.participant };
+  });
+
+  // 앞단 신원 머리 로그인(마스터 #2900 · 계정별 인스턴스): 앞단 nginx 가 Authentik 로 확인한 사람의 머리 값이 이 인스턴스 주인과 같을 때만
+  // 마스터 웹 세션을 낸다. 믿는 출처 = 소켓 주소가 루프백이거나 BRAINSTORM_TRUSTED_PROXIES 에 정확히 있는 IP(X-Forwarded-For 는 안 본다).
+  // Origin 검사는 패스프레이즈 로그인과 같다 — 남의 사이트가 이 길로 세션을 못 만든다
+  fastify.post('/api/auth/proxy', async (req, reply) => {
+    const pa = cfg.proxyAuth;
+    if (!pa) throw new ApiError(404, 'proxy_auth_off');
+    checkOrigin(req);
+    const peer = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+    const raw = req.headers[pa.header];
+    const got = typeof raw === 'string' ? raw : '';
+    const denied = (reason: string) => {
+      store.audit({ actor: ANON_ACTOR, action: 'auth.proxy', target_type: 'participant', target_id: store.getMaster()?.id ?? null, result: 'denied', reason, after: { ip: peer }, group: true });
+      return new ApiError(403, 'proxy_auth_denied');
+    };
+    if (!(isLoopback(peer) || cfg.trustedProxies.includes(peer))) throw denied('untrusted_peer');
+    if (!got || got !== pa.user) throw denied(got ? 'not_owner' : 'no_identity');
+    const res = store.createProxySession();
+    store.audit({ actor: { id: res.participant.id, kind: 'master' }, action: 'auth.proxy', target_type: 'participant', target_id: res.participant.id, result: 'ok', after: { ip: peer } });
+    reply.setCookie(COOKIE, res.sessionToken, { httpOnly: true, sameSite: 'strict', secure: isSecure(req), path: COOKIE_PATH, expires: new Date(res.expiresAt) });
     return { participant: res.participant };
   });
 
@@ -271,7 +360,7 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
       checkOrigin(req);
       store.logout(c);
     }
-    reply.clearCookie(COOKIE, { path: '/' });
+    reply.clearCookie(COOKIE, { path: COOKIE_PATH });
     return { ok: true };
   });
 
@@ -290,6 +379,10 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
   // 언어(마스터만 · #823): 화면 언어를 고르면 서버 언어도 같이 — 에이전트 규약·서버 안내가 따른다
   fastify.put<{ Body: { lang?: unknown } }>('/api/settings/lang', { preHandler: auth }, async (req) => store.setLang(req.principal!, req.body?.lang));
   fastify.get('/api/participants', { preHandler: auth }, async () => ({ participants: store.listParticipants(true) }));
+  // 참여자 자기소개(A2A Agent Card 꼴 · 마이그레이션 24 · 마스터 #2297): { description?, skills? } — 마스터는 어느 에이전트든 · 에이전트는 자기 것만
+  fastify.put<{ Params: { id: string }; Body: { description?: unknown; skills?: unknown } }>('/api/participants/:id/card', { preHandler: auth }, async (req) => ({
+    participant: store.setParticipantCard(req.principal!, req.params.id, (req.body ?? {}) as { description?: unknown; skills?: unknown }),
+  }));
   // 태그 등록부(마이그레이션 19 · 마스터 #1475·#1481): 목록은 누구나 · 만들기·고치기(이름·담당자·보관)는 마스터만 · 대표 에이전트 설정
   // 숨김·휴지통(마이그레이션 21): ?hidden=1 · ?trash=1 로 함께 받는다(기본은 살아 있는 것만)
   fastify.get<{ Querystring: { archived?: string; hidden?: string; trash?: string } }>('/api/tags', { preHandler: auth }, async (req) => ({
@@ -552,7 +645,7 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
     };
     try {
       const url = new URL(req.url ?? '/', 'http://x');
-      if (url.pathname !== '/ws') return reject(404, 'Not Found');
+      if (url.pathname !== `${BASE}/ws`) return reject(404, 'Not Found');
       const origin = req.headers.origin;
       let principal: Principal | null = null;
       let cookieToken: string | undefined;
@@ -639,6 +732,7 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
     },
     async close() {
       clearInterval(moduleSync);
+      host.shutdown();
       clearInterval(revalidate);
       clearInterval(sweeper);
       for (const c of conns) c.ws.terminate();

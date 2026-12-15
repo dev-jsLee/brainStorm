@@ -1,0 +1,66 @@
+<!-- 손님 요청함 모듈(guestreq · 마스터 #3030) 화면 조각 — 메뉴 «작업» 줄의 단추 하나 + 떠 있는 창 하나.
+     손님 입력(제목·내용·주인 원문·답)은 guestreq.js 가 textContent 로만 넣는다 -->
+<template data-slot="menu-work">
+<button type="button" id="gr-menu" class="menu-item" data-menu="guestreq" title="요청함" data-i18n-attr="title:html.guestreq.menu"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg><span class="mi-label" data-i18n="html.guestreq.menu">요청함</span><span id="gr-count" class="menu-count" aria-hidden="true" hidden></span></button>
+</template>
+<template data-slot="overlay">
+<div id="gr-modal" class="modal gr-modal" role="dialog" aria-modal="true" aria-labelledby="gr-h" hidden>
+  <div class="modal-card gr-card">
+    <div class="modal-head">
+      <h2 id="gr-h" data-i18n="html.guestreq.title">손님 요청함</h2>
+      <span class="spacer"></span>
+      <button type="button" class="icon" id="gr-x" aria-label="닫기" data-i18n-attr="aria-label:html.guestreq.close">×</button>
+    </div>
+    <div class="gr-filters">
+      <label><span data-i18n="html.guestreq.f_status">상태</span>
+        <select id="gr-f-status">
+          <option value="open" data-i18n="html.guestreq.f_open">접수·보류</option>
+          <option value="" data-i18n="html.guestreq.f_all">모두</option>
+          <option value="접수" data-i18n="html.guestreq.st_new">접수</option>
+          <option value="보류" data-i18n="html.guestreq.st_hold">보류</option>
+          <option value="승인" data-i18n="html.guestreq.st_ok">승인</option>
+          <option value="반려" data-i18n="html.guestreq.st_no">반려</option>
+          <option value="완료" data-i18n="html.guestreq.st_done">완료</option>
+        </select>
+      </label>
+      <label><span data-i18n="html.guestreq.f_guest">손님</span>
+        <select id="gr-f-guest"><option value="" data-i18n="html.guestreq.f_all">모두</option></select>
+      </label>
+      <span id="gr-sum" class="gr-sum" aria-live="polite"></span>
+    </div>
+    <div class="gr-body">
+      <ul id="gr-list" class="gr-list" aria-label="요청 목록" data-i18n-attr="aria-label:html.guestreq.list"></ul>
+      <section id="gr-detail" class="gr-detail" aria-labelledby="gr-d-title" hidden>
+        <button type="button" id="gr-back" class="small gr-back" data-i18n="html.guestreq.back">← 목록</button>
+        <div class="gr-d-meta" id="gr-d-meta"></div>
+        <h3 id="gr-d-title"></h3>
+        <div class="gr-d-label" data-i18n="html.guestreq.detail">내용</div>
+        <div id="gr-d-detail" class="gr-d-text"></div>
+        <div id="gr-d-owner-box">
+          <div class="gr-d-label" data-i18n="html.guestreq.owner">주인 원문</div>
+          <div id="gr-d-owner" class="gr-d-text gr-d-owner"></div>
+        </div>
+        <div id="gr-d-answer-box">
+          <div class="gr-d-label" data-i18n="html.guestreq.answer_now">지금 답</div>
+          <div id="gr-d-answer" class="gr-d-text"></div>
+        </div>
+        <form id="gr-form" class="gr-form" hidden>
+          <label><span data-i18n="html.guestreq.f_status">상태</span>
+            <select id="gr-a-status">
+              <option value="접수" data-i18n="html.guestreq.st_new">접수</option>
+              <option value="승인" data-i18n="html.guestreq.st_ok">승인</option>
+              <option value="반려" data-i18n="html.guestreq.st_no">반려</option>
+              <option value="완료" data-i18n="html.guestreq.st_done">완료</option>
+              <option value="보류" data-i18n="html.guestreq.st_hold">보류</option>
+            </select>
+          </label>
+          <label class="gr-a-text"><span data-i18n="html.guestreq.answer">답</span>
+            <input id="gr-a-answer" type="text" maxlength="2000" autocomplete="off">
+          </label>
+          <button type="submit" id="gr-a-save" class="primary" data-i18n="html.guestreq.save">저장</button>
+        </form>
+      </section>
+    </div>
+  </div>
+</div>
+</template>

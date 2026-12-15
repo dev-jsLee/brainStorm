@@ -69,6 +69,7 @@ async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, a
       if (c !== null) localStorage.setItem('bs.rail', c ? 'collapsed' : 'open');
       localStorage.setItem('bs.aux-open', a ? '1' : '0');
       localStorage.setItem('bs.aux-tab', 'runs');
+      localStorage.setItem('bs.side-tab', 'threads'); // 대화 목록 탭(#2935) — 옛 검사는 스레드 절이 보이는 꼴을 잰다
     },
     [collapsed, aux, navW],
   );
@@ -121,6 +122,9 @@ async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, a
       backdrop: !$('#backdrop').hidden,
       threadsSec: rect($('.side-threads')),
       tagList: rect($('#tag-list')),
+      sideTabs: rect($('#side-tabs')),
+      roomsSec: rect($('.side-rooms')),
+      tagsSec: rect($('.side-tags')),
       menuItem: rect($('.menu-item[data-menu="runs"]')),
       label: rect($('.menu-item[data-menu="runs"] .mi-label')),
       // 키 낮은 창(마스터 #2139): 고정 영역 높이 · 머리 단추 접힘 · ⋯ 시트
@@ -178,6 +182,11 @@ async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, a
   }
   if ((mode === 'runs' || mode === 'audit') && (open || drawer) && !info.threadList) p.push('페이지 화면에서 스레드 목록이 안 보임');
   if (mode.startsWith('tag/') && (info.search || info.threadsSec || !info.tagList)) p.push('태그 방: 검색·스레드 절 숨김 · 태그 절 보임 기대');
+  // 대화 목록 탭(#2935): 목록이 보이면 하단 탭도 보이고 목록 아래에 붙는다 · 한 번에 한 절만
+  if (info.sidebar && (!info.sideTabs || info.sideTabs.b > info.nav.b + 1 || info.sideTabs.y < info.sidebar.y)) p.push('대화 목록 탭이 사이드바 하단에 안 보임'); // 키 낮은 창은 #nav 가 스크롤 — 탭은 sticky 로 바닥에 붙는다
+  if (!info.sidebar && info.sideTabs) p.push('목록이 숨었는데 탭이 보임');
+  if (info.sidebar && [info.roomsSec, info.tagsSec, info.threadsSec].filter(Boolean).length !== 1) p.push('목록 탭: 절이 하나만 보여야 함');
+  if (info.sidebar && !mode.startsWith('tag/') && !info.threadsSec) p.push('스레드 탭인데 스레드 절이 안 보임');
   if (info.lang && nav && (info.lang.r > nav.r + 1)) p.push('언어 고르기가 nav 밖으로 나감');
   if (info.toBottom && info.messages && (info.toBottom.r > info.messages.r || info.toBottom.x < info.messages.x || info.toBottom.b > info.messages.b)) p.push('가장 아래로 단추가 대화 칸 밖');
   // 키 낮은 창(마스터 #2139 · 761+ × ≤860): 앱 머리는 사이드바 폭 띠 · 대화 머리는 한 줄 44px · 머리 단추는 ⋯ 로 · 작성 칸 ≤ 170px · 글 목록이 창 높이의 60% 이상

@@ -14,7 +14,10 @@ export const MASTER_PASS = 'test-passphrase-0123456789';
 export interface Ctx {
   app: App;
   cfg: Config;
+  /** 기준 경로까지 붙은 주소(예 http://127.0.0.1:N/alice) — basePath 가 없으면 origin 과 같다 */
   base: string;
+  /** Origin 머리로 쓰는 출처(경로 없음) */
+  origin: string;
   dataDir: string;
   cookie: string;
   tokens: Record<string, { id: string; token: string }>;
@@ -47,7 +50,8 @@ export async function setup(over: Partial<Config> = {}, dataDirIn?: string): Pro
     ctx.cfg = mk();
     ctx.app = await buildApp(ctx.cfg, { logger: false });
     const [addr] = await ctx.app.listen();
-    ctx.base = addr;
+    ctx.origin = addr;
+    ctx.base = addr + (ctx.cfg.basePath ?? '');
     ctx.cfg.origins = [addr];
     const s = ctx.app.store;
     if (fresh) {
@@ -60,7 +64,7 @@ export async function setup(over: Partial<Config> = {}, dataDirIn?: string): Pro
     }
     const r = await fetch(`${ctx.base}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: ctx.base },
+      headers: { 'Content-Type': 'application/json', Origin: ctx.origin },
       body: JSON.stringify({ passphrase: MASTER_PASS }),
     });
     if (r.status !== 200) throw new Error(`login failed ${r.status}`);
@@ -77,7 +81,7 @@ export async function setup(over: Partial<Config> = {}, dataDirIn?: string): Pro
     return { status: res.status, json: text ? JSON.parse(text) : null };
   }
 
-  ctx.master = (m, p, b) => call({ Cookie: ctx.cookie, Origin: ctx.base }, m, p, b);
+  ctx.master = (m, p, b) => call({ Cookie: ctx.cookie, Origin: ctx.origin }, m, p, b);
   ctx.agent = (who, m, p, b) => call({ Authorization: `Bearer ${ctx.tokens[who].token}` }, m, p, b);
   let closed = false;
   ctx.close = async () => {

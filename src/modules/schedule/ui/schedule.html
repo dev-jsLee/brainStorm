@@ -1,0 +1,64 @@
+<!-- 스케쥴 모듈(schedule · 마스터 #3064) 화면 조각 — 메뉴 «작업» 줄 단추 하나 + 떠 있는 창(목록 · 만들기/고치기 칸 · 회차 기록).
+     제목·본문·스레드 이름은 textContent 로만 넣는다(schedule.js) -->
+<template data-slot="menu-work">
+<button type="button" id="sc-menu" class="menu-item" data-menu="schedule" title="스케쥴" data-i18n-attr="title:html.schedule.menu"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/></svg><span class="mi-label" data-i18n="html.schedule.menu">스케쥴</span></button>
+</template>
+<template data-slot="overlay">
+<div id="sc-modal" class="modal sc-modal" role="dialog" aria-modal="true" aria-labelledby="sc-h" hidden>
+  <div class="modal-card sc-card">
+    <div class="modal-head">
+      <h2 id="sc-h" data-i18n="html.schedule.title">스케쥴</h2>
+      <span id="sc-sum" class="sc-sum" aria-live="polite"></span>
+      <span class="spacer"></span>
+      <button type="button" id="sc-new" class="small" data-i18n="html.schedule.new" hidden>새 스케쥴</button>
+      <button type="button" class="icon" id="sc-x" aria-label="닫기" data-i18n-attr="aria-label:html.schedule.close">×</button>
+    </div>
+    <p id="sc-status" class="sc-status faint small"></p>
+    <form id="sc-form" class="sc-form" hidden>
+      <label><span data-i18n="html.schedule.f_title">제목</span>
+        <input id="sc-f-title" type="text" maxlength="120" required autocomplete="off">
+      </label>
+      <div class="sc-f-row">
+        <label class="sc-grow"><span data-i18n="html.schedule.f_thread">스레드</span>
+          <select id="sc-f-thread" required></select>
+        </label>
+        <label class="sc-grow"><span data-i18n="html.schedule.f_agent">에이전트(그 스레드 멤버)</span>
+          <select id="sc-f-agent" required></select>
+        </label>
+      </div>
+      <div class="sc-f-row">
+        <label><span data-i18n="html.schedule.f_repeat">반복</span>
+          <select id="sc-f-kind">
+            <option value="daily" data-i18n="html.schedule.k_daily">매일</option>
+            <option value="weekdays" data-i18n="html.schedule.k_weekdays">평일(월~금)</option>
+            <option value="weekly" data-i18n="html.schedule.k_weekly">요일 골라</option>
+            <option value="interval" data-i18n="html.schedule.k_interval">N분마다</option>
+          </select>
+        </label>
+        <label id="sc-f-time-w"><span data-i18n="html.schedule.f_time">시각</span>
+          <input id="sc-f-time" type="time" value="09:00">
+        </label>
+        <label id="sc-f-min-w" hidden><span data-i18n="html.schedule.f_minutes">간격(분 · 15 이상)</span>
+          <input id="sc-f-min" type="number" min="15" max="10080" step="1" value="60">
+        </label>
+        <label><span data-i18n="html.schedule.f_tz">시간대</span>
+          <input id="sc-f-tz" type="text" value="Asia/Seoul" maxlength="64" autocomplete="off">
+        </label>
+      </div>
+      <fieldset id="sc-f-days" class="sc-days" hidden>
+        <legend data-i18n="html.schedule.f_days">요일</legend>
+      </fieldset>
+      <label><span data-i18n="html.schedule.f_body">본문 — 깨어난 에이전트가 할 일</span>
+        <textarea id="sc-f-body" rows="4" maxlength="8000" required></textarea>
+      </label>
+      <div class="sc-f-row">
+        <label class="sc-check"><input id="sc-f-enabled" type="checkbox" checked> <span data-i18n="html.schedule.f_enabled">켜짐</span></label>
+        <span class="spacer"></span>
+        <button type="button" id="sc-f-cancel" class="small" data-i18n="html.schedule.cancel">닫기</button>
+        <button type="submit" id="sc-f-save" class="primary" data-i18n="html.schedule.create">만들기</button>
+      </div>
+    </form>
+    <ul id="sc-list" class="sc-list" aria-label="스케쥴 목록" data-i18n-attr="aria-label:html.schedule.list"></ul>
+  </div>
+</div>
+</template>

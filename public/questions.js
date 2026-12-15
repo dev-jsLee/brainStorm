@@ -262,10 +262,10 @@ function onQuestionNotice(n) {
 // 넓으면(대화 칸 ≥ Q_FLOAT_MIN) 대화 우상단에 떠 있는 작은 창, 좁으면 작성란 바로 위 띠. 여럿이면 ‹ › 로 넘긴다.
 // 접기(−)는 이 브라우저 세션에 질문 id 로 기억 — 새 질문이 오면 다시 펼친다.
 const Q_FLOAT_MIN = 900;
-const QD = { all: [], list: [], view: 'open', at: 0, loading: 0, thread: null, folded: new Set(JSON.parse(sessionStorage.getItem('bs.qdock-folded') || '[]')) };
+const QD = { all: [], list: [], view: 'open', at: 0, loading: 0, thread: null, folded: new Set(JSON.parse(sessionStorage.getItem(bsKey('bs.qdock-folded')) || '[]')) };
 function qdSaveFold() {
   try {
-    sessionStorage.setItem('bs.qdock-folded', JSON.stringify([...QD.folded].slice(-200)));
+    sessionStorage.setItem(bsKey('bs.qdock-folded'), JSON.stringify([...QD.folded].slice(-200)));
   } catch {}
 }
 const qdIsRoom = () => S.detail?.thread?.id === S.cur && S.detail.thread.kind === 'room';
