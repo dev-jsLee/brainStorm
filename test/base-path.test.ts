@@ -231,24 +231,26 @@ describe('서비스 워커 — 인스턴스마다 캐시 이름·셸이 따로 �
     vm.runInNewContext(fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8') + '\n;globalThis.__x = { CACHE, SHELL };', sandbox);
     return { ...sandbox.__x, deleted, handlers };
   }
+  const SW_VER = /const VER = '([^']+)'/.exec(fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8'))![1];
   test('scope /alice/ → 캐시 이름에 @/alice · 셸 주소 모두 /alice/ 아래 · 옛 /alice 캐시만 지움', async () => {
-    const all = ['brainstorm-shell-v79', 'brainstorm-shell-v79@/alice', 'brainstorm-shell-v80@/bob', 'brainstorm-shell-v80@/alice', 'other-cache'];
+    // 지금 판 이름은 sw.js 에서 읽는다(판을 올릴 때마다 시험을 고치지 않게)
+    const all = ['brainstorm-shell-v1', 'brainstorm-shell-v1@/alice', `${SW_VER}@/bob`, `${SW_VER}@/alice`, 'other-cache'];
     const a = runSw('https://bs.example/alice/', all);
-    assert.equal(a.CACHE, 'brainstorm-shell-v80@/alice');
+    assert.equal(a.CACHE, `${SW_VER}@/alice`);
     for (const p of a.SHELL) assert.ok(p.startsWith('/alice/'), p);
     let wait: Promise<unknown> = Promise.resolve();
     a.handlers.activate({ waitUntil: (p: Promise<unknown>) => (wait = p) });
     await wait;
-    assert.deepEqual(a.deleted, ['brainstorm-shell-v79@/alice']);
+    assert.deepEqual(a.deleted, ['brainstorm-shell-v1@/alice']);
   });
   test('scope / (지금 운영) → 이름 그대로 brainstorm-shell-vNN · 접두 붙은 캐시는 안 지움', async () => {
-    const r = runSw('https://bs.example/', ['brainstorm-shell-v79', 'brainstorm-shell-v80@/alice', 'brainstorm-shell-v80']);
+    const r = runSw('https://bs.example/', ['brainstorm-shell-v1', `${SW_VER}@/alice`, SW_VER]);
     assert.match(r.CACHE, /^brainstorm-shell-v\d+$/);
     assert.equal(r.SHELL[0], '/');
     let wait: Promise<unknown> = Promise.resolve();
     r.handlers.activate({ waitUntil: (p: Promise<unknown>) => (wait = p) });
     await wait;
-    assert.deepEqual(r.deleted, ['brainstorm-shell-v79']);
+    assert.deepEqual(r.deleted, ['brainstorm-shell-v1']);
   });
 });
 

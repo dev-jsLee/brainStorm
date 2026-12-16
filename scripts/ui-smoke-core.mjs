@@ -35,6 +35,8 @@ w.Element.prototype.scrollIntoView = () => {};
 w.addEventListener('error', (e) => errors.push('error: ' + e.message));
 w.localStorage.setItem('bs.lang', 'ko');
 w.localStorage.setItem('bs.aux-tab', 'claims'); // 전에 선점 탭을 보던 사람 — 꺼지면 실행 탭으로 돌아가야 한다
+w.localStorage.setItem('bs.side-tab', 'room'); // 옛 «메인» 탭을 기억하던 사람(#3190 에 없앰) — 스레드 탭으로 읽어야 한다
+w.localStorage.setItem('bs.menu-open', 'admin,bogus'); // 메뉴 묶음 «관리»만 열어 두었던 사람(#3190) — 모르는 이름은 무시
 const src = (f) => fs.readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
 // 모듈 화면 스크립트(/modules/<id>/*.js · v0.54.0)는 브라우저에선 <script src> — jsdom(outside-only)은 여기서 받아 따로 읽는다
 w.BS_LOAD_SCRIPT = async (src) => w.eval(await (await w.fetch(src)).text());
@@ -65,6 +67,11 @@ ok(w.__S.modules.size === 0, '/api/me.modules 가 비어 있다');
 ok(w.document.querySelector('.menu-item[data-menu="claims"]').hidden, '메뉴에 «선점» 없음');
 ok($('tabbtn-claims').hidden, '보조 패널에 선점 탭 없음');
 ok(w.__S.tab === 'runs', '저장된 선점 탭은 실행 탭으로 돌아감');
+ok($('sidebar').dataset.sideTab === 'threads' && $('side-tab-threads').getAttribute('aria-selected') === 'true' && !$('side-tab-room'), '저장된 옛 «메인» 탭(room)은 스레드 탭으로 읽음(#3190)');
+{
+  const open = [...w.document.querySelectorAll('#menu .menu-sec')].filter((x) => x.classList.contains('open')).map((x) => x.dataset.group);
+  ok(open.join() === 'admin' && w.document.querySelector('#mg-admin').getAttribute('aria-expanded') === 'true', `저장된 열린 묶음(bs.menu-open=admin)을 시작 때 되살림 (${open})`);
+}
 
 const th = await newThread(ctx, 'core 스레드', null, ['alpha']);
 await post(ctx, th, 'core 글');
@@ -105,6 +112,20 @@ const ids = [...$('messages').querySelectorAll(':scope > .msg')].map((n) => n.id
 ok(ids.indexOf(`m${i1}`) + 1 === ids.indexOf(`m${a1}`) && ids.indexOf(`m${a1}`) + 1 === ids.indexOf(`m${i2}`), `화면 순서 원문1 > 답 > 원문2 (${ids.slice(-3).join(' ')})`);
 ok(!$('placed-note')?.hidden, '위에 들어간 답 알림');
 await until(() => $(`m${sseq}`)?.querySelector('.steps-done'), '«완료됨» 표시');
+// 같은 에이전트가 뒤에 단계 카드를 또 내면 앞 카드의 «완료» 단추는 «새 카드로 넘어감»으로 바뀐다(마스터 #3138)
+{
+  const sc = async (b, k) => (await ctx.agent('alpha', 'POST', `/api/threads/${th}/messages`, { client_key: 'k-steps-' + k + Date.now(), body: b })).json.message.seq;
+  const s1 = await sc('```steps 1/5\n커넥터 추가\n1. 추가\n```', 1);
+  await w.__fetchNew?.();
+  await until(() => $(`m${s1}`)?.querySelector('.steps-actions button'), '앞 카드 «완료» 단추');
+  const s2 = await sc('```steps 1/5\n커넥터 추가 — 다시\n1. 추가\n```', 2);
+  await w.__fetchNew?.();
+  await until(() => $(`m${s2}`)?.querySelector('.steps-actions button'), '새 카드 «완료» 단추');
+  await until(() => !$(`m${s1}`).querySelector('.steps-actions button') && $(`m${s1}`).querySelector('.steps-done')?.textContent.includes(`#${s2}`), '앞 카드는 «새 카드로 넘어감 · #새»(바로 바뀜)');
+  await w.__openThread(kid);
+  await w.__openThread(th);
+  await until(() => $(`m${s1}`)?.querySelector('.steps-done')?.textContent.includes(`#${s2}`) && $(`m${s2}`)?.querySelector('.steps-actions button'), '다시 그려도 앞 카드만 넘어감');
+}
 // 모듈 화면 조각(v0.54.0 · 마스터 #2098): 꺼진 모듈 조각은 404 · 재시작 없이 설치하면 단추가 생기고 제거하면 사라진다
 {
   const g = async (p) => (await fetch(new URL(p, base))).status;

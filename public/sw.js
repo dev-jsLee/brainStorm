@@ -4,7 +4,7 @@
 // 기준 경로(계정별 인스턴스 · 마스터 #2900): 제 scope 에서 접두를 읽는다 — `/` 면 '' · `/alice/` 면 '/alice'.
 // 같은 출처의 다른 인스턴스와 캐시가 안 섞이게 캐시 이름에 접두를 붙이고, 지울 때도 제 이름 꼴만 지운다(남의 캐시를 안 건드린다)
 const BASE = new URL(self.registration.scope).pathname.replace(/\/$/, '');
-const VER = 'brainstorm-shell-v80';
+const VER = 'brainstorm-shell-v84';
 const CACHE = BASE ? `${VER}@${BASE}` : VER;
 const mine = (k) => (BASE ? k.startsWith('brainstorm-shell-') && k.endsWith(`@${BASE}`) : /^brainstorm-shell-v\d+$/.test(k));
 const SHELL = ['/', '/i18n-dict.js', '/i18n.js', '/app.js', '/runs.js', '/admin.js', '/claims.js', '/questions.js', '/style.css', '/fonts.css', '/manifest.webmanifest', '/icon.svg'].map((p) => BASE + p);

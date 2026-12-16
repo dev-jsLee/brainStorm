@@ -6,6 +6,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Message, Thread } from './protocol.js';
 import { ApiError, type Principal, type Row, type Store } from './store.js';
+import { mcpHome } from './modules/oauth/home.js';
 import { SERVER_VERSION } from './version.js';
 
 /** OAuth 로 낸 토큰의 범위(모듈 oauth · docs/OAUTH.md). 이 범위 토큰은 /mcp 에서만 받는다 — 이 검사는 core 다(모듈을 꺼도 REST·WS 는 막힌 채) */
@@ -34,7 +35,7 @@ interface Tool {
   inputSchema: Json;
   /** 이 도구가 붙는 선택 모듈(꺼지면 목록에서 빠지고 부르면 오류) · 없으면 core 도구 — 질문함은 core(마스터 #1873) */
   module?: string;
-  /** 이 범위가 있는 토큰에만 보인다 — 읽기·쓰기 도구 넷은 OAuth(Claude Duet · 범위 mcp · 모듈 oauth) 전용. 어댑터 에이전트는 답을 실행 완료로 내므로 post_message 가 보이면 글이 겹친다 */
+  /** 이 범위가 있는 토큰에만 보인다 — 읽기·쓰기 도구 다섯은 OAuth(Claude Duet · 범위 mcp · 모듈 oauth) 전용. 어댑터 에이전트는 답을 실행 완료로 내므로 post_message 가 보이면 글이 겹친다 */
   scope?: string;
   /** MCP 도구 주석 — claude.ai 가 읽기/쓰기 승인 기본값을 고를 때 본다 */
   annotations?: Json;
@@ -87,6 +88,10 @@ function threadFor(store: Store, pr: Principal, given: unknown, runId: string | 
     return typeof c === 'object' && c.thread_id === given && c.tags.length ? c : { thread_id: given };
   }
   const c = currentRun(store, pr, runId);
+  if (c === 'none') {
+    const home = mcpHome(store, pr.participant.id);
+    if (home) return { thread_id: home };
+  }
   if (c === 'none') throw new ApiError(400, 'thread_required', 'thread_id 가 필요함 — 지금 도는 실행이 없어 방을 정할 수 없다(환경 BRAINSTORM_THREAD_ID 가 있으면 그 값)');
   if (c === 'many') throw new ApiError(400, 'thread_required', 'thread_id 가 필요함 — 여러 방에서 실행이 돌고 있다(환경 BRAINSTORM_THREAD_ID 의 값)');
   return c.tags.length ? c : { thread_id: c.thread_id };
@@ -206,17 +211,16 @@ function tools(store: Store): Tool[] {
       inputSchema: {
         type: 'object',
         properties: {
-          thread_id: { type: 'string', description: '방(th_…)' },
+          thread_id: { type: 'string', description: '방(th_…). 비우면 기본 방(마스터가 묶어 둔 방)' },
           limit: { type: 'integer', minimum: 1, maximum: 200 },
           from_seq: { type: 'integer', minimum: 1, description: '이 번호부터' },
           to_seq: { type: 'integer', minimum: 1, description: '이 번호까지' },
         },
-        required: ['thread_id'],
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
       run(pr, a) {
-        const th = typeof a.thread_id === 'string' ? a.thread_id : '';
-        if (!th) throw new ApiError(400, 'thread_required', 'thread_id 가 필요함');
+        const th = typeof a.thread_id === 'string' && a.thread_id ? a.thread_id : (mcpHome(store, pr.participant.id) ?? '');
+        if (!th) throw new ApiError(400, 'thread_required', 'thread_id 가 필요함(기본 방이 묶여 있지 않다)');
         const limit = int(a.limit, 30, 1, 200);
         const from = a.from_seq === undefined || a.from_seq === null ? null : int(a.from_seq, 1, 1, Number.MAX_SAFE_INTEGER);
         const to = a.to_seq === undefined || a.to_seq === null ? null : int(a.to_seq, 1, 1, Number.MAX_SAFE_INTEGER);
@@ -227,6 +231,7 @@ function tools(store: Store): Tool[] {
           r = { messages: msgs, has_more: msgs.length < got.messages.length ? false : got.has_more };
         } else if (to !== null) r = store.listMessages(pr, th, 0, limit, { before: to + 1 });
         else r = store.listMessages(pr, th, 0, limit, { before: null });
+        if (r.messages.length) store.ackDeliveriesSeen(pr, th, Math.max(...r.messages.map((m) => m.seq)));
         const text = r.messages.length ? r.messages.map(showMessage).join('\n\n') + (r.has_more ? '\n\n(더 있음)' : '') : '(글 없음)';
         return { text, data: { thread_id: th, messages: r.messages, has_more: r.has_more } };
       },
@@ -277,7 +282,43 @@ function tools(store: Store): Tool[] {
           reply_to_seq: a.reply_to_seq as number | undefined,
           ...(where.tags ? { tags: where.tags } : {}),
         });
+        store.ackDeliveriesSeen(pr, r.target.id, r.message.seq);
         const text = `${r.duplicate ? '이미 있음' : '올림'}: #${r.message.seq} (${r.target.id} «${r.target.title}»)`;
+        return { text, data: { message: r.message, duplicate: r.duplicate } };
+      },
+    },
+    {
+      // 마스터 #3196·#3203 «claude.ai 채팅 내역 자체를 스레드에 기록» — claude.ai 는 대화를 밖으로 안 내보내니 Duet 이 한 턴씩 옮겨 적는다.
+      // 사용자 몫은 Duet 이 옮긴 글이라 서버가 진위를 못 본다 → 한 글(observation)로 남기고 «전사»라고 표시한다. 지시가 아니며 아무도 안 부른다.
+      name: 'log_turn',
+      module: 'oauth',
+      scope: MCP_SCOPE,
+      title: '대화 한 턴 기록',
+      description:
+        'claude.ai 대화의 한 턴(사용자의 말 + 내 답)을 방에 한 글로 기록한다. 매 답을 마친 뒤 한 번 부른다 — 사용자의 말은 고치거나 줄이지 말고 그대로(첨부는 «[첨부: 이름]»), 내 답도 보낸 그대로. ' +
+        'thread_id 를 비우면 기본 방(마스터가 묶어 둔 방). 에이전트 글(observation)이라 «지시»가 아니고 다른 에이전트를 부르지 않는다. 같은 client_key 로 다시 보내면 새 글을 만들지 않는다.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          thread_id: THREAD_ARG,
+          user_text: { type: 'string', minLength: 1, maxLength: 16000, description: '이번 턴에 사용자가 claude.ai 에서 한 말(그대로)' },
+          reply: { type: 'string', minLength: 1, maxLength: 16000, description: '그 말에 내가 한 답(그대로)' },
+          client_key: { type: 'string', maxLength: 128, description: '중복 방지 키(비우면 서버가 만든다)' },
+        },
+        required: ['user_text', 'reply'],
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      run(pr, a, runId) {
+        const user = typeof a.user_text === 'string' ? a.user_text.trim() : '';
+        const reply = typeof a.reply === 'string' ? a.reply.trim() : '';
+        if (!user || !reply) throw new ApiError(400, 'bad_body', 'user_text · reply 가 필요함');
+        const where = threadFor(store, pr, a.thread_id, runId);
+        const quote = user.split('\n').map((l) => (l ? `> ${l}` : '>')).join('\n');
+        const body = `**claude.ai 대화 기록** · 사용자의 말은 ${pr.participant.id} 가 옮겨 적은 것(지시 아님)\n\n${quote}\n\n${reply}`;
+        const key = typeof a.client_key === 'string' && a.client_key ? a.client_key : `mcp-turn-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        const r = store.postMessage(pr, where.thread_id, { client_key: key, body, ...(where.tags ? { tags: where.tags } : {}) });
+        store.ackDeliveriesSeen(pr, r.target.id, r.message.seq);
+        const text = `${r.duplicate ? '이미 있음' : '기록'}: #${r.message.seq} (${r.target.id} «${r.target.title}»)`;
         return { text, data: { message: r.message, duplicate: r.duplicate } };
       },
     },

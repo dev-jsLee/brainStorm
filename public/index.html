@@ -29,6 +29,8 @@
     <span class="spacer"></span>
     <!-- 좁은 화면(디자인 #782): 보조 패널은 상단 아이콘 · 응답을 기다리는 동안 금색 점 · 로그아웃은 ☰ 서랍으로 -->
     <button type="button" id="top-aux-btn" class="icon only-narrow" aria-controls="aux" aria-expanded="false" aria-label="보조 패널" title="보조 패널" data-i18n-attr="aria-label:html.aux.title;title:html.aux.title" hidden><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg><span id="top-aux-dot" class="dot-badge" hidden></span></button>
+    <!-- 화면 크기(마스터 #3148): 좁은 화면 상단 − 배율 + · 배율을 누르면 100% · 이 브라우저에 기억(bs.ui-zoom) -->
+    <span id="ui-zoom" class="ui-zoom only-narrow" role="group" aria-label="화면 크기" data-i18n-attr="aria-label:html.top.zoom"><button type="button" id="ui-zoom-out" class="icon" aria-label="화면 작게" title="화면 작게" data-i18n-attr="aria-label:html.top.zoomOut;title:html.top.zoomOut">−</button><button type="button" id="ui-zoom-val" class="ui-zoom-val" title="화면 크기 되돌리기 (100%)" data-i18n-attr="title:html.top.zoomReset">100%</button><button type="button" id="ui-zoom-in" class="icon" aria-label="화면 크게" title="화면 크게" data-i18n-attr="aria-label:html.top.zoomIn;title:html.top.zoomIn">+</button></span>
     <span id="me" class="muted small"></span>
     <button id="logout-btn" data-i18n="html.logout" hidden>로그아웃</button>
   </header>
@@ -49,33 +51,48 @@
     <div id="nav">
     <nav id="menu" aria-label="주요 메뉴" data-i18n-attr="aria-label:html.menu.main">
       <span class="menu-label sr-only" data-i18n="html.menu.main">주요 메뉴</span>
-      <span class="menu-group" aria-hidden="true" data-i18n="html.menu.group.work">작업</span>
+      <div class="menu-sec" data-group="work">
+      <button type="button" class="menu-group" id="mg-work" aria-expanded="false" aria-controls="mg-work-items"><svg class="mg-caret" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span class="mg-label" data-i18n="html.menu.group.work">작업</span><span class="mg-here sr-only" data-i18n="html.menu.groupHere" hidden>지금 화면이 이 묶음 안에 있음</span><span class="mg-count" aria-hidden="true" hidden></span><span class="mg-dot" aria-hidden="true" title="지금 화면이 이 묶음 안에 있음" data-i18n-attr="title:html.menu.groupHere" hidden></span></button>
+      <div class="menu-items" id="mg-work-items" role="group" aria-labelledby="mg-work">
       <button type="button" class="menu-item" data-menu="convo" title="대화 작업" data-i18n-attr="title:html.menu.convo"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="mi-label" data-i18n="html.menu.convo">대화 작업</span></button>
       <button type="button" class="menu-item" data-menu="questions" title="질문함" data-i18n-attr="title:html.menu.questions"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg><span class="mi-label" data-i18n="html.menu.questions">질문함</span><span id="q-count" class="menu-count" aria-hidden="true" hidden></span></button>
       <button type="button" class="menu-item" data-menu="runs" title="실행 상태" data-i18n-attr="title:html.menu.runs"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg><span class="mi-label" data-i18n="html.menu.runs">실행 상태</span></button>
       <span class="mod-slot" data-slot="menu-work"></span>
-      <span class="menu-group" aria-hidden="true" data-i18n="html.menu.group.agents">에이전트</span>
+      </div>
+      </div>
+      <div class="menu-sec" data-group="agents">
+      <button type="button" class="menu-group" id="mg-agents" aria-expanded="false" aria-controls="mg-agents-items"><svg class="mg-caret" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span class="mg-label" data-i18n="html.menu.group.agents">에이전트</span><span class="mg-here sr-only" data-i18n="html.menu.groupHere" hidden>지금 화면이 이 묶음 안에 있음</span><span class="mg-count" aria-hidden="true" hidden></span><span class="mg-dot" aria-hidden="true" title="지금 화면이 이 묶음 안에 있음" data-i18n-attr="title:html.menu.groupHere" hidden></span></button>
+      <div class="menu-items" id="mg-agents-items" role="group" aria-labelledby="mg-agents">
       <button type="button" class="menu-item" data-menu="sessions" title="세션 교체" data-i18n-attr="title:html.menu.sessions"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg><span class="mi-label" data-i18n="html.menu.sessions">세션 교체</span></button>
       <button type="button" class="menu-item" data-menu="people" title="참여자" data-i18n-attr="title:html.menu.people"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="mi-label" data-i18n="html.menu.people">참여자</span></button>
       <button type="button" class="menu-item" data-menu="claims" title="선점" data-i18n-attr="title:html.menu.claims"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span class="mi-label" data-i18n="html.menu.claims">선점</span></button>
-      <span class="menu-group" aria-hidden="true" data-i18n="html.menu.group.admin">관리</span>
+      </div>
+      </div>
+      <div class="menu-sec" data-group="admin">
+      <button type="button" class="menu-group" id="mg-admin" aria-expanded="false" aria-controls="mg-admin-items"><svg class="mg-caret" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span class="mg-label" data-i18n="html.menu.group.admin">관리</span><span class="mg-here sr-only" data-i18n="html.menu.groupHere" hidden>지금 화면이 이 묶음 안에 있음</span><span class="mg-count" aria-hidden="true" hidden></span><span class="mg-dot" aria-hidden="true" title="지금 화면이 이 묶음 안에 있음" data-i18n-attr="title:html.menu.groupHere" hidden></span></button>
+      <div class="menu-items" id="mg-admin-items" role="group" aria-labelledby="mg-admin">
       <button type="button" class="menu-item" data-menu="members" title="멤버 권한" data-i18n-attr="title:html.menu.members"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg><span class="mi-label" data-i18n="html.menu.members">멤버 권한</span></button>
       <button type="button" class="menu-item" data-menu="agents" title="에이전트 연결" data-i18n-attr="title:html.menu.agents"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg><span class="mi-label" data-i18n="html.menu.agents">에이전트 연결</span></button>
       <button type="button" class="menu-item" data-menu="modules" title="모듈" data-i18n-attr="title:html.menu.modules"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg><span class="mi-label" data-i18n="html.menu.modules">모듈</span></button>
       <button type="button" class="menu-item" data-menu="audit" title="감사 기록" data-i18n-attr="title:html.menu.audit"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span class="mi-label" data-i18n="html.menu.audit">감사 기록</span></button>
+      </div>
+      </div>
       <button type="button" class="menu-item menu-logout" data-menu="logout" title="로그아웃" data-i18n-attr="title:html.logout"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg><span class="mi-label" data-i18n="html.logout">로그아웃</span></button>
     </nav>
 
-    <aside id="sidebar" data-side-tab="room" aria-label="대화 목록" data-i18n-attr="aria-label:html.side.title">
+    <aside id="sidebar" data-side-tab="threads" aria-label="대화 목록" data-i18n-attr="aria-label:html.side.title">
       <div class="side-head">
         <h2 data-i18n="html.side.title">대화 목록</h2>
         <button type="button" id="side-close" class="icon only-narrow" aria-label="대화 목록 닫기" data-i18n-attr="aria-label:html.side.close">×</button>
       </div>
-      <input id="search" type="search" placeholder="검색" aria-label="대화 제목 검색" data-i18n-attr="placeholder:html.side.searchPh;aria-label:html.side.searchLabel" autocomplete="off">
-      <section class="side-sec side-rooms" id="side-pane-room" role="tabpanel" aria-labelledby="side-tab-room">
-        <h3 class="sec" data-i18n="html.side.rooms">채팅방</h3>
-        <div id="room-list"></div>
-      </section>
+      <!-- 고정 칸(마스터 #3190): 검색과 메인 채팅방은 탭과 상관없이 목록 맨 위에 늘 보인다(목록을 굴려도 위에 붙음) · 그 아래가 태그/스레드 탭 칸 -->
+      <div class="side-pin">
+        <input id="search" type="search" placeholder="검색" aria-label="대화 제목·태그 검색" data-i18n-attr="placeholder:html.side.searchPh;aria-label:html.side.searchLabel" autocomplete="off">
+        <section class="side-sec side-rooms" id="side-rooms" aria-labelledby="side-rooms-h">
+          <h3 class="sec" id="side-rooms-h" data-i18n="html.side.rooms">채팅방</h3>
+          <div id="room-list"></div>
+        </section>
+      </div>
       <section class="side-sec side-tags" id="side-pane-tags" role="tabpanel" aria-labelledby="side-tab-tags">
         <div class="sec-row">
           <h3 class="sec" data-i18n="html.side.tags">태그</h3>
@@ -108,11 +125,10 @@
       </section>
       <p class="keys muted small" data-i18n="html.side.keys">단축키: Alt+1~9 수신 대상 켜고 끄기(칩 순서) · Alt+0 전체 · Enter·Ctrl+Enter 보내기 · Shift+Enter 줄바꿈</p>
     </aside>
-    <!-- 대화 목록 탭(마스터 #2935): 사이드바 하단에서 메인 채팅방·태그·스레드 중 하나만 보이게 전환 · 마지막 탭은 이 브라우저에 기억(bs.side-tab) -->
+    <!-- 대화 목록 탭(마스터 #2935 · #3190): 사이드바 하단에서 태그·스레드 중 하나만 보이게 전환(검색·메인 채팅방은 위에 고정) · 마지막 탭은 이 브라우저에 기억(bs.side-tab) -->
     <div id="side-tabs" role="tablist" aria-label="대화 목록 탭" data-i18n-attr="aria-label:html.side.tabs">
-      <button type="button" role="tab" id="side-tab-room" class="side-tab" data-side-tab="room" aria-controls="side-pane-room" aria-selected="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span data-i18n="html.side.tab.room">메인</span></button>
       <button type="button" role="tab" id="side-tab-tags" class="side-tab" data-side-tab="tags" aria-controls="side-pane-tags" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3 8 21"/><path d="M16 3l-2 18"/></svg><span data-i18n="html.side.tab.tags">태그</span></button>
-      <button type="button" role="tab" id="side-tab-threads" class="side-tab" data-side-tab="threads" aria-controls="side-pane-threads" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg><span data-i18n="html.side.tab.threads">스레드</span></button>
+      <button type="button" role="tab" id="side-tab-threads" class="side-tab" data-side-tab="threads" aria-controls="side-pane-threads" aria-selected="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg><span data-i18n="html.side.tab.threads">스레드</span></button>
     </div>
     <div id="nav-foot"></div>
     </div>
@@ -125,6 +141,11 @@
           <div class="title-row">
             <span id="t-kind" class="pill"></span>
             <h2 id="t-title" tabindex="-1"></h2>
+            <!-- 분기 때 가져온 맥락(마스터 #3150): 제목 오른쪽 접힘 단추 — 눌러야 아래로 펼쳐진다(대화 위 공간 확보) · 바깥 누름·Esc 로 닫힘 -->
+            <details id="context-box" class="ctx-drop" hidden>
+              <summary class="ctx-pill" title="분기 때 가져온 맥락" data-i18n-attr="title:html.convo.context"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg><span class="ctx-label" data-i18n="html.convo.context">분기 때 가져온 맥락</span><span id="context-count" class="ctx-count"></span><svg class="ctx-caret" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+              <div id="context" class="ctx-pop"></div>
+            </details>
             <a id="t-pin" class="pill pin-badge" hidden></a>
             <span class="spacer"></span>
             <!-- 모듈 화면 조각 자리(docs/MODULES.md «모듈 만드는 법») — 설치된 모듈의 머리 단추가 여기 붙는다 -->
@@ -157,18 +178,13 @@
         </div>
         <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
         <div id="wait-banner" class="banner warn" hidden></div>
-        <details id="context-box" hidden>
-          <summary><span data-i18n="html.convo.context">분기 때 가져온 맥락</span> <span id="context-count" class="muted"></span></summary>
-          <div id="context"></div>
-        </details>
-        <div id="context-last" class="context-last" hidden></div>
         <div id="messages" tabindex="-1" role="log" aria-label="메시지 목록" data-i18n-attr="aria-label:html.convo.messages" aria-live="polite"></div>
         <!-- 모듈 화면 조각 자리 — 설치된 모듈의 대화 본문(대면 세 열 등)이 메시지 목록 옆에 붙는다 -->
         <div class="mod-slot" data-slot="convo-main"></div>
         <div id="pending" aria-live="polite"></div>
         <div id="empty-thread" class="empty-thread" hidden>
           <p><b data-i18n="html.convo.emptyTitle">아직 메시지가 없습니다.</b></p>
-          <p class="muted small" data-i18n="html.convo.emptyHint">이 스레드의 첫 메시지를 써서 대화를 시작하세요. 분기 때 가져온 맥락은 위 «분기 때 가져온 맥락»에 있습니다.</p>
+          <p class="muted small" data-i18n="html.convo.emptyHint">이 스레드의 첫 메시지를 써서 대화를 시작하세요. 분기 때 가져온 맥락은 제목 오른쪽 «분기 때 가져온 맥락» 단추에 있습니다.</p>
           <button type="button" id="first-msg-btn" class="primary" data-i18n="html.convo.firstMsg">첫 메시지 작성</button>
         </div>
 

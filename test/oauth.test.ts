@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { parseModules, writeInstall } from '../src/modules.js';
+import { setMcpHome } from '../src/modules/oauth/home.js';
 import { s256 } from '../src/modules/oauth/store.js';
+import { CLI_ACTOR, type Principal } from '../src/store.js';
 import { MASTER_PASS, newThread, openWs, post, setup, type Ctx } from './helpers.js';
 
 const CB = 'https://claude.ai/api/mcp/auth_callback';
@@ -143,6 +145,9 @@ describe('MCP OAuth', () => {
     assert.match(html, /name="passphrase"/);
     assert.match(html, /duet/);
     assert.match(g.headers.get('content-security-policy')!, /form-action 'self' https:\/\/claude\.ai/);
+    // no-referrer 면 브라우저가 양식 POST 의 Origin 을 null 로 보낸다(#3140) — 동의 화면만 same-origin
+    assert.equal(g.headers.get('referrer-policy'), 'same-origin');
+    assert.equal((await fetch(`${ctx.base}/healthz`)).headers.get('referrer-policy'), 'no-referrer');
     // 쿠키가 있으면 동의만(패스프레이즈 칸 없음)
     const g2 = await fetch(`${ctx.base}/oauth/authorize?${new URLSearchParams(params)}`, { headers: { Cookie: ctx.cookie } });
     assert.doesNotMatch(await g2.text(), /name="passphrase"/);
@@ -284,7 +289,7 @@ describe('MCP OAuth', () => {
     const l = await toolsList(ctx, tokens.access_token);
     assert.equal(l.status, 200);
     const names = l.json.result.tools.map((t: any) => t.name);
-    for (const n of ['list_threads', 'read_thread', 'search_messages', 'post_message', 'ask_question']) assert.ok(names.includes(n), n);
+    for (const n of ['list_threads', 'read_thread', 'search_messages', 'post_message', 'log_turn', 'ask_question']) assert.ok(names.includes(n), n);
     assert.equal(l.json.result.tools.find((t: any) => t.name === 'post_message').annotations.readOnlyHint, false);
     // 어댑터 토큰(범위 adapter)에는 새 넷이 안 보인다
     const al = await toolsList(ctx, ctx.tokens.alpha.token);
@@ -295,9 +300,12 @@ describe('MCP OAuth', () => {
 
     const open = await newThread(ctx, '듀엣 방', null, ['duet']);
     const closed = await newThread(ctx, '비밀 방', null, ['alpha']);
-    await post(ctx, open, '사과 이야기 하나');
+    await post(ctx, open, '사과 이야기 하나', { recipients: ['duet'] });
     await post(ctx, closed, '사과 비밀');
 
+    // 마스터 #3189: MCP 참여자는 어댑터 ack 가 없다 — 그 방을 읽으면 그 번호까지의 전달 대기가 닫힌다
+    const dq = (th: string) => ctx.app.db.prepare("SELECT status FROM deliveries WHERE recipient_id = 'duet' AND thread_id = ? ORDER BY message_seq").all(th).map((r: any) => r.status);
+    assert.deepEqual(dq(open), ['pending'], '마스터 글이 duet 에게 전달 대기를 만든다');
     const lt = await callTool(ctx, tokens.access_token, 'list_threads', {});
     assert.equal(lt.isError, false);
     const ids = lt.structuredContent.threads.map((t: any) => t.id);
@@ -312,6 +320,13 @@ describe('MCP OAuth', () => {
 
     const rt = await callTool(ctx, tokens.access_token, 'read_thread', { thread_id: open, limit: 5 });
     assert.equal(rt.isError, false);
+    assert.deepEqual(dq(open), ['acked'], 'read_thread 가 전달 대기를 닫음');
+    // 글쓰기만으로도 닫힌다(읽지 않고 바로 답할 때)
+    await post(ctx, open, '두 번째 지시', { recipients: ['duet'] });
+    assert.deepEqual(dq(open), ['acked', 'pending']);
+    const w2 = await callTool(ctx, tokens.access_token, 'post_message', { thread_id: open, body: '받았음' });
+    assert.equal(w2.isError, false);
+    assert.deepEqual(dq(open), ['acked', 'acked'], 'post_message 가 전달 대기를 닫음');
     assert.equal(rt.structuredContent.messages.at(-1).seq, seq);
     const range = await callTool(ctx, tokens.access_token, 'read_thread', { thread_id: open, from_seq: seq, to_seq: seq });
     assert.deepEqual(range.structuredContent.messages.map((m: any) => m.seq), [seq]);
@@ -332,6 +347,50 @@ describe('MCP OAuth', () => {
     // 감사: 승인은 마스터, 토큰 발급은 duet
     const a = ctx.app.db.prepare("SELECT actor_id, actor_kind FROM audit_log WHERE action = 'oauth.authorize' AND result = 'ok' ORDER BY id DESC LIMIT 1").get() as any;
     assert.equal(a.actor_kind, 'master');
+  });
+
+  test('(#3203) duet 기본 방 — thread_id 없이 read_thread·post_message·log_turn 이 그 방으로 · log_turn 은 전사 표시 한 글(observation) · 멤버 아닌 방은 못 묶음', async () => {
+    const { tokens } = await fullFlow(ctx);
+    const home = await newThread(ctx, '듀크 집', null, ['duet']);
+    const other = await newThread(ctx, '남의 방', null, ['alpha']);
+    const s = ctx.app.store;
+    const cli: Principal = { participant: s.getMaster()!, via: 'cookie', scopes: ['admin'], actor: CLI_ACTOR };
+    // 묶기 전: thread_id 없으면 거절
+    const before = await callTool(ctx, tokens.access_token, 'read_thread', {});
+    assert.equal(before.isError, true);
+    assert.match(before.content[0].text, /thread_required/);
+    assert.throws(() => setMcpHome(s, cli, 'duet', other), /멤버가 아니다/);
+    assert.throws(() => setMcpHome(s, { ...cli, participant: s.getParticipant('alpha')!, via: 'token', scopes: ['adapter'] } as Principal, 'duet', home));
+    assert.deepEqual(setMcpHome(s, cli, 'duet', home), { agent_id: 'duet', thread_id: home });
+
+    await post(ctx, home, '듀크에게 묻는 말', { recipients: ['duet'] });
+    const rt = await callTool(ctx, tokens.access_token, 'read_thread', { limit: 5 });
+    assert.equal(rt.isError, false, rt.content[0].text);
+    assert.equal(rt.structuredContent.thread_id, home);
+    const pm = await callTool(ctx, tokens.access_token, 'post_message', { body: '집에 씀' });
+    assert.equal(pm.structuredContent.message.thread_id, home);
+
+    const lt = await callTool(ctx, tokens.access_token, 'log_turn', { user_text: '오늘 메일 뭐 왔어?\n두 줄', reply: '세 통 왔음.', client_key: 'turn-1' });
+    assert.equal(lt.isError, false, lt.content[0].text);
+    const m = lt.structuredContent.message;
+    assert.equal(m.thread_id, home);
+    assert.equal(m.author_id, 'duet');
+    assert.equal(m.source_kind, 'observation');
+    assert.match(m.body, /claude\.ai 대화 기록/);
+    assert.match(m.body, /지시 아님/);
+    assert.match(m.body, /> 오늘 메일 뭐 왔어\?\n> 두 줄/);
+    assert.match(m.body, /세 통 왔음\./);
+    const again = await callTool(ctx, tokens.access_token, 'log_turn', { user_text: '오늘 메일 뭐 왔어?\n두 줄', reply: '세 통 왔음.', client_key: 'turn-1' });
+    assert.equal(again.structuredContent.duplicate, true);
+    // 다른 방을 직접 주면 그 방 권한을 본다
+    const wd = await callTool(ctx, tokens.access_token, 'log_turn', { thread_id: other, user_text: 'a', reply: 'b' });
+    assert.equal(wd.isError, true);
+    // 아무도 안 부른다(observation)
+    const runs = ctx.app.db.prepare('SELECT COUNT(*) AS n FROM runs WHERE thread_id = ? AND trigger_seq = ?').get(home, m.seq) as any;
+    assert.equal(runs.n, 0);
+    // 풀기
+    assert.deepEqual(setMcpHome(s, cli, 'duet', null), { agent_id: 'duet', thread_id: null });
+    assert.equal((await callTool(ctx, tokens.access_token, 'log_turn', { user_text: 'a', reply: 'b' })).isError, true);
   });
 
   test('(#3111) 패스프레이즈 실패 잠금은 웹 로그인과 동의 화면이 한 계수기 — 로그인 6 + 동의 화면 5 째에 잠김 · 양쪽 다', async () => {

@@ -111,7 +111,8 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
   const wsOrigins = cfg.origins.map((o) => o.replace(/^http/, 'ws'));
   fastify.addHook('onSend', async (_req, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff');
-    reply.header('Referrer-Policy', 'no-referrer');
+    // 동의 화면(oauth)은 same-origin 을 미리 단다 — no-referrer 면 브라우저가 양식 POST 의 Origin 을 «null» 로 보내 bad_origin 이 된다(마스터 #3140)
+    if (!reply.getHeader('Referrer-Policy')) reply.header('Referrer-Policy', 'no-referrer');
     reply.header('X-Frame-Options', 'DENY');
     if (reply.getHeader('X-Inline-CSP')) {
       // 첨부 그림 미리보기 — 페이지 정책 대신 아무것도 못 하는 sandbox

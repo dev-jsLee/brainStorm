@@ -304,25 +304,19 @@ ok(!!$('t-path').closest('#aux') && !!$('t-summary').closest('#aux') && !$('t-pa
 await until(() => !$('context-box').hidden);
 ok($('context').querySelectorAll('.msg').length === 2, '분기 때 가져온 맥락 2개');
 {
-  // 마스터 #448: 마지막 맥락은 접힌 채로 보이고, 펼치면 숨는다 · 펼친 목록은 제 안에서 스크롤
-  const lastC = [...$('context').querySelectorAll('.msg')].pop();
-  ok(!$('context-box').open && !$('context-last').hidden && $('context-last').querySelectorAll('.msg').length === 1, '접힌 맥락 — 마지막 글 미리보기 하나');
-  ok($('context-last').textContent.includes(lastC.querySelector('.body').textContent), '미리보기 = 맥락의 마지막 글');
-  ok(!$('context-last').querySelector('[id]') || !$('context-last').querySelector(`#${lastC.id}`), '미리보기는 맥락 목록과 id 가 안 겹침');
+  // 마스터 #3150: 맥락은 제목 오른쪽 접힘 단추 — 눌러야 펼쳐지고, 미리보기 줄은 없다(세로 공간 확보)
+  ok(!!$('context-box').closest('.title-row') && $('t-title').nextElementSibling === $('context-box'), '맥락 단추 = 제목 바로 오른쪽');
+  ok(!$('context-box').open && !w.document.getElementById('context-last'), '처음엔 접힘 · 미리보기 줄 없음');
+  ok($('context-count').textContent === '2', '단추에 맥락 개수');
+  $('context-box').querySelector('summary').click();
+  ok($('context-box').open, '단추 누르면 펼침');
+  w.document.body.click();
+  ok(!$('context-box').open, '바깥 누르면 닫힘');
   $('context-box').open = true;
-  $('context-box').dispatchEvent(new w.Event('toggle'));
-  ok($('context-last').hidden, '펼치면 미리보기 숨김 — 마지막 글이 두 번 안 보임');
-  $('context-box').open = false;
-  $('context-box').dispatchEvent(new w.Event('toggle'));
-  ok(!$('context-last').hidden, '다시 접으면 미리보기');
+  w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  ok(!$('context-box').open, 'Esc 로 닫힘');
   const css = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
-  ok(/#context \{[^}]*max-height:[^}]*overflow-y: auto;[^}]*overscroll-behavior: contain/.test(css), '펼친 맥락 — 높이 상한 · 내부 스크롤 · 스크롤 가둠');
-  ok(/\n#context \{ max-height: 33vh;/.test(css), '펼친 맥락 높이 33vh — 모든 폭(마스터 #751)');
-  ok(/\n\.context-last \{[^}]*max-height: 4\.2em; overflow: hidden;/.test(css), '미리보기 세 줄로 접힘 — 모든 폭(마스터 #751)');
-  $('context-last').click();
-  ok($('context-box').open && $('context-last').hidden, '미리보기 누르면 맥락 펼침 · 미리보기 숨김(넓은 화면도)');
-  $('context-box').open = false;
-  $('context-box').dispatchEvent(new w.Event('toggle'));
+  ok(/\n#context \{ position: absolute;[^}]*max-height: 50vh; overflow-y: auto; overscroll-behavior: contain/.test(css), '펼친 맥락 — 머리 아래로 뜸(대화를 안 밀어냄) · 높이 상한 · 내부 스크롤');
 }
 await until(() => !$('empty-thread').hidden, 4000, 'empty fork notice');
 ok($('first-msg-btn').textContent === '첫 메시지 작성', '빈 스레드 안내 + «첫 메시지 작성»');
@@ -522,19 +516,83 @@ ok($('app-view').classList.contains('mode-page') && w.document.querySelector('.m
   const nav = $('nav');
   const kids = [...nav.children].map((x) => x.id);
   ok(kids.join() === 'menu,sidebar,side-tabs,nav-foot', `#nav = 메뉴 · 대화 목록 · 목록 탭 · 바닥 (${kids})`);
-  // 대화 목록 탭(마스터 #2935): 하단 탭 셋 · 누르면 그 절만 보이고 이 브라우저에 기억
+  // 대화 목록 탭(마스터 #2935 · #3190): 하단 탭 둘(태그·스레드) · 검색·메인 채팅방은 탭 밖 고정 칸 · 누르면 그 절만 보이고 이 브라우저에 기억
   {
     const sb = $('sidebar');
+    const lsGet = (k) => w.localStorage.getItem(Object.keys(w.localStorage).find((x) => x.endsWith(k)) ?? 'x');
     const tabs = [...$('side-tabs').querySelectorAll('.side-tab')].map((b) => b.dataset.sideTab);
-    ok(tabs.join() === 'room,tags,threads' && $('side-tabs').getAttribute('role') === 'tablist', `목록 탭 = 메인·태그·스레드 (${tabs})`);
+    ok(tabs.join() === 'tags,threads' && $('side-tabs').getAttribute('role') === 'tablist' && !$('side-tab-room'), `목록 탭 = 태그·스레드 — «메인» 탭 없음 (${tabs})`);
+    const pin = sb.querySelector('.side-pin');
+    ok(!!pin && pin.contains($('search')) && pin.contains($('room-list')) && !pin.closest('[role="tabpanel"]') && !pin.querySelector('[role="tabpanel"]') && pin.compareDocumentPosition($('side-pane-tags')) & w.Node.DOCUMENT_POSITION_FOLLOWING, '검색·메인 채팅방은 탭 칸 위 고정 칸(.side-pin · tabpanel 밖)');
     const before = sb.dataset.sideTab;
     $('side-tab-tags').click();
-    ok(sb.dataset.sideTab === 'tags' && $('side-tab-tags').getAttribute('aria-selected') === 'true' && $('side-tab-room').getAttribute('aria-selected') === 'false', '태그 탭 → #sidebar[data-side-tab=tags] · aria-selected');
-    $('side-tab-threads').click();
-    ok(sb.dataset.sideTab === 'threads' && w.localStorage.getItem(Object.keys(w.localStorage).find((k) => k.endsWith('bs.side-tab')) ?? 'x') === 'threads', '스레드 탭 → data-side-tab=threads · 기억');
-    $('side-tab-room').click();
-    ok(sb.dataset.sideTab === 'room', '메인 탭 → data-side-tab=room'); // 절 보이기·숨기기(CSS)는 ui-layout.mjs 가 실제 chromium 에서 본다
+    ok(sb.dataset.sideTab === 'tags' && $('side-tab-tags').getAttribute('aria-selected') === 'true' && $('side-tab-threads').getAttribute('aria-selected') === 'false' && $('side-tab-tags').tabIndex === 0 && $('side-tab-threads').tabIndex === -1, '태그 탭 → #sidebar[data-side-tab=tags] · aria-selected · 로빙 tabindex');
+    ok(pin.contains($('search')) && pin.contains($('room-list')) && !!$('room-list').querySelector('.conv-item'), '태그 탭에서도 고정 칸(검색·메인 채팅방) 그대로');
+    $('side-tab-tags').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    ok(sb.dataset.sideTab === 'threads' && lsGet('bs.side-tab') === 'threads', '→ 로 스레드 탭 · 기억(bs.side-tab=threads)');
+    $('side-tab-threads').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    ok(sb.dataset.sideTab === 'tags', '→ 가 둘 사이를 돈다(스레드 → 태그)'); // 절 보이기·숨기기(CSS)는 ui-layout.mjs 가 실제 chromium 에서 본다
+    // 검색(#3190): 태그 탭에선 태그 이름을 거른다(앞 # 무시 · 찾는 동안 «최근 3개» 접힘을 풂) · 스레드 탭에선 스레드 제목
+    for (const name of ['검색시험알파', '검색시험베타', '검색시험감마', '검색시험델타', '다른태그']) await ctx.master('POST', '/api/tags', { name });
+    await until(() => ['검색시험델타', '다른태그'].every((n) => w.__S.tags.some((x) => x.name === n)), 6000, 'tags loaded');
+    const tagNames = () => [...$('tag-list').querySelectorAll('.tag-item .ttl')].map((x) => x.textContent);
+    $('search').value = '#검색시험';
+    $('search').dispatchEvent(new w.Event('input'));
+    ok(tagNames().length === 4 && tagNames().every((x) => x.startsWith('#검색시험')) && $('tag-more').hidden, `태그 탭 검색 «#검색시험» → 이름에 든 태그 넷(접힘 풂 · 더 보기 단추 숨김) (${tagNames()})`);
+    $('search').value = '없는이름zz';
+    $('search').dispatchEvent(new w.Event('input'));
+    ok(tagNames().length === 0 && $('tag-list').textContent.includes('검색 결과'), '맞는 태그가 없으면 «검색 결과 없음»');
+    $('search').value = '';
+    $('search').dispatchEvent(new w.Event('input'));
+    ok(tagNames().length >= 3 && !$('tag-list').textContent.includes('검색 결과'), `검색을 비우면 원래 목록 (${tagNames().length}개)`);
     $(`side-tab-${before}`).click();
+  }
+  // 주요 메뉴 묶음(마스터 #3190): 머리 단추로 펼치고 접기 · 처음 모두 접힘 · 여럿 열림 유지 · 기억 · 접힌 묶음 안 지금 화면은 머리 점 · 배지 합계
+  {
+    const lsGet = (k) => w.localStorage.getItem(Object.keys(w.localStorage).find((x) => x.endsWith(k)) ?? 'x');
+    const secs = [...$('menu').querySelectorAll('.menu-sec')];
+    const sec = (g) => $('menu').querySelector(`.menu-sec[data-group="${g}"]`);
+    const head = (g) => sec(g).querySelector('.menu-group');
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    ok(secs.map((x) => x.dataset.group).join() === 'work,agents,admin', `메뉴 묶음 = 작업·에이전트·관리 (${secs.map((x) => x.dataset.group)})`);
+    ok(secs.every((x) => !x.classList.contains('open') && x.querySelector('.menu-group').tagName === 'BUTTON' && x.querySelector('.menu-group').getAttribute('aria-expanded') === 'false' && x.querySelector('.menu-group').getAttribute('aria-controls') === x.querySelector('.menu-items').id), '처음은 모두 접힘 · 머리는 단추(aria-expanded=false · aria-controls → 항목 칸)');
+    ok(sec('work').querySelector('.menu-items').contains(w.document.querySelector('.mod-slot[data-slot="menu-work"]')) && !w.document.querySelector('.menu-item.menu-logout').closest('.menu-sec'), '모듈 칸(menu-work)은 «작업» 묶음 안 · 로그아웃은 묶음 밖');
+    head('work').click();
+    head('admin').click();
+    ok(sec('work').classList.contains('open') && sec('admin').classList.contains('open') && !sec('agents').classList.contains('open') && head('work').getAttribute('aria-expanded') === 'true', '«작업»·«관리» 를 차례로 열면 둘 다 열려 있음(하나만 여는 아코디언 아님)');
+    ok(lsGet('bs.menu-open').split(',').sort().join() === 'admin,work', `열린 묶음 기억 bs.menu-open (${lsGet('bs.menu-open')})`);
+    head('admin').click();
+    ok(!sec('admin').classList.contains('open') && sec('work').classList.contains('open') && lsGet('bs.menu-open') === 'work', '다시 누르면 그 묶음만 접힘 · 기억도 갱신');
+    // 지금 화면(보조 패널 «참여자» → 메뉴 강조)이 접힌 «에이전트» 안 → 머리 점
+    w.document.querySelector('.menu-item[data-menu="people"]').click();
+    await tick();
+    ok(head('agents').classList.contains('has-active') && !head('agents').querySelector('.mg-dot').hidden && !head('agents').querySelector('.mg-here').hidden && !head('work').classList.contains('has-active'), '접힌 «에이전트» 안에 지금 화면(참여자) → 머리 점 · 화면 읽기 «지금 화면이 이 묶음 안»');
+    head('agents').click();
+    await tick();
+    ok(!head('agents').classList.contains('has-active') && head('agents').querySelector('.mg-dot').hidden, '펼치면 점은 사라짐(항목 자체가 강조됨)');
+    head('agents').click();
+    w.document.querySelector('.menu-item[data-menu="convo"]').click();
+    await tick();
+    ok(!head('agents').classList.contains('has-active') && !head('work').classList.contains('has-active') && w.document.querySelector('.menu-item.active')?.dataset.menu === 'convo', '다른 화면으로 가면 점도 빠짐 · 기본 «대화 작업»은 접힌 «작업»에 점을 안 냄');
+    // 숫자 배지: 접힌 묶음 안의 .menu-count 합계가 머리에
+    head('work').click();
+    await tick();
+    const qc = $('q-count');
+    const qWas = [qc.hidden, qc.textContent];
+    qc.textContent = '3';
+    qc.hidden = false;
+    await tick();
+    const hc = head('work').querySelector('.mg-count');
+    ok(!sec('work').classList.contains('open') && !hc.hidden && Number(hc.textContent) >= 3, `접힌 «작업» 머리에 배지 합계 (${hc.textContent})`);
+    head('work').click();
+    await tick();
+    ok(hc.hidden, '펼치면 머리 배지는 숨김(항목 배지가 보임)');
+    [qc.hidden, qc.textContent] = qWas;
+    await tick();
+    // 위에서 «참여자»·«대화 작업»을 눌러 대화 화면으로 나갔다 — 뒤 시험을 위해 에이전트 연결 화면으로 되돌린다
+    await sleep(50);
+    w.document.querySelector('.menu-item[data-menu="agents"]').click();
+    await until(() => !$('agents-page').hidden && $('app-view').classList.contains('mode-page'), 5000, 'agents page again');
   }
   ok($('app-view').firstElementChild === nav && $('menu-btn').getAttribute('aria-controls') === 'nav' && $('rail-btn').getAttribute('aria-controls') === 'nav', '격자 첫 칸이 #nav · ☰·접기 단추가 #nav 를 가리킴');
   ok(!$('lang-select') || $('nav-foot').contains($('lang-select')), '언어 고르기는 사이드바 맨 아래(#nav-foot)');

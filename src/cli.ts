@@ -3,6 +3,7 @@
 // 토큰 원문은 발급할 때 한 번만 표준출력으로 나온다. DB에는 해시만.
 // 이 CLI 로 한 민감 작업(토큰 발급·폐기, 참여자 등록, 멤버 변경, 세션 교체, 웹 세션 …)은 작업자 'cli:root' 로 감사 기록에 남는다.
 import fs from 'node:fs';
+import { setMcpHome } from './modules/oauth/home.js';
 import { RequestStore } from './modules/requests/store.js';
 import { backup, restore } from './backup.js';
 import { loadConfig } from './config.js';
@@ -27,6 +28,7 @@ const USAGE = `brainstorm-admin <명령>
   participant rename --id ID --name 새이름      표시명만 바꾼다 (id·토큰·기록은 그대로)
   participant disable --id ID                  끄고 숨긴다: 토큰 폐기·세션 은퇴·멤버 해제 (글·감사는 그대로)
   participant purge --id ID                    완전 삭제: 꺼진 참여자만 · 남은 글·만든 스레드가 없을 때만 (감사는 그대로)
+  participant mcp-home --id ID (--thread TH | --clear)   MCP 기본 방: thread_id 없이 부른 MCP 도구가 가는 방 (Claude Duet · 마스터 #3203)
 
   token create --participant ID [--scope adapter] [--label 메모] [--expires-days N]
         토큰 원문을 한 번만 출력한다
@@ -138,6 +140,7 @@ async function main() {
         else if (sub === 'rename') out(store.renameParticipant(need(flag(args, '--id'), '--id'), need(flag(args, '--name'), '--name')));
         else if (sub === 'disable') out(store.disableParticipant(need(flag(args, '--id'), '--id')));
         else if (sub === 'purge') out(store.purgeParticipant(need(flag(args, '--id'), '--id')));
+        else if (sub === 'mcp-home') out(setMcpHome(store, masterPrincipal(), need(flag(args, '--id'), '--id'), has(args, '--clear') ? null : need(flag(args, '--thread'), '--thread')));
         else throw new Error(USAGE);
         break;
       case 'token':

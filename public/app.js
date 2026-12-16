@@ -210,11 +210,14 @@ function wireSteps(body, m) {
   const cards = body.querySelectorAll('.steps-card');
   if (!cards.length) return;
   const done = S.messages.some((x) => x.reply_to_seq === m.seq && x.author_id === S.me?.id && x.body.startsWith(STEPS_DONE));
+  // 같은 에이전트가 이 대화에 뒤에 단계 카드를 또 냈으면 옛 카드의 «완료»는 끈다(마스터 #3138 — 두 카드가 이어지지 않아 둘 다 눌렸다)
+  const newer = done ? null : S.messages.find((x) => x.seq > m.seq && x.author_id === m.author_id && (x.thread_id ?? S.cur) === (m.thread_id ?? S.cur) && /^```steps\b/m.test(x.body ?? ''));
   for (const card of cards) {
     const title = card.querySelector('.steps-title')?.textContent.trim() ?? '';
     const n = card.dataset.step ? `${card.dataset.step}/${card.dataset.total} ` : '';
     const row = el('div', { class: 'steps-actions' });
     if (done) row.append(el('span', { class: 'steps-done' }, t('app.steps_done_mark')));
+    else if (newer) row.append(el('span', { class: 'steps-done muted' }, t('app.steps_superseded', { seq: newer.seq })));
     else if (S.me?.is_master) {
       const b = el('button', { type: 'button', class: 'primary' }, t('app.steps_done'));
       b.addEventListener('click', async (e) => {
@@ -632,13 +635,15 @@ $('menu-btn').addEventListener('click', () => {
   if (open) focusList();
 });
 $('side-close').addEventListener('click', () => setDrawer(false));
-$('context-box').addEventListener('toggle', syncContextLast);
-// 미리보기는 세 줄로 잘려 있다 — 누르면 맥락을 펼친다(마스터 #721 · #751 부터 모든 폭 · 링크 누름은 그대로)
-$('context-last').addEventListener('click', (e) => {
-  if (e.target.closest?.('a, button')) return;
-  $('context-box').open = true;
-  syncContextLast();
+// 분기 때 가져온 맥락(마스터 #3150): 제목 오른쪽 접힘 단추 — 바깥을 누르거나 Esc 면 닫힌다(목록 안 링크·글 누름은 그대로)
+document.addEventListener('click', (e) => {
+  const box = $('context-box');
+  if (box.open && !box.contains(e.target)) box.open = false;
 });
+document.addEventListener('keydown', (e) => {
+  const box = $('context-box');
+  if (e.key === 'Escape' && box.open) { e.stopPropagation(); box.open = false; box.querySelector('summary')?.focus(); }
+}, true);
 $('backdrop').addEventListener('click', () => setDrawer(false));
 
 // ───── 메뉴 ─────
@@ -662,6 +667,51 @@ for (const b of document.querySelectorAll('.menu-item')) {
       $('body').focus();
     } else setAux(true, m);
   });
+}
+// ───── 메뉴 묶음 접기(마스터 #3190): «작업»·«에이전트»·«관리» 머리를 누르면 그 묶음만 펼치고 접는다 — 여럿 열어 둘 수 있다(하나만 여는 아코디언 아님) ·
+// 처음은 모두 접힘 · 열린 묶음은 이 브라우저에 기억(bs.menu-open = 묶음 이름 쉼표 목록) · 접힌 묶음 안에 지금 보조 화면(«대화 작업» 빼고)이 있으면 머리에 점(펼치지는 않는다 — 고른 접힘을 지킨다),
+// 숫자 배지(질문함·모듈 요청함 등 .menu-count)가 있으면 머리에 합계 · 접힌 사이드바(64px 레일)는 CSS 가 접힘을 무시하고 아이콘을 다 보인다
+const menuOpenSet = () => new Set((store('bs.menu-open') ?? '').split(',').filter(Boolean));
+function setMenuGroup(sec, open, { save = true } = {}) {
+  sec.classList.toggle('open', open);
+  sec.querySelector('.menu-group').setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (save) {
+    const set = menuOpenSet();
+    if (open) set.add(sec.dataset.group);
+    else set.delete(sec.dataset.group);
+    store('bs.menu-open', [...set].join(','));
+  }
+  syncMenuGroups();
+}
+/** 묶음 머리 표시: 접힌 묶음 안의 지금 화면(점) · 숫자 배지 합계 — 바뀔 때만 쓴다(아래 관찰자가 자기 쓰기로 다시 돌지 않게) */
+function syncMenuGroups() {
+  for (const sec of document.querySelectorAll('#menu .menu-sec')) {
+    const closed = !sec.classList.contains('open');
+    // «대화 작업»은 기본 화면이라 늘 활성 — 점은 보조 화면(보조 패널 탭·한 장짜리 화면·모듈 창)일 때만
+    const here = closed && !!sec.querySelector('.menu-item.active:not([hidden]):not([data-menu="convo"])');
+    let n = 0;
+    if (closed) for (const c of sec.querySelectorAll('.menu-item:not([hidden]) .menu-count:not([hidden])')) n += parseInt(c.textContent, 10) || 0;
+    const h = sec.querySelector('.menu-group');
+    if (h.classList.contains('has-active') !== here) h.classList.toggle('has-active', here);
+    const dot = h.querySelector('.mg-dot');
+    const sr = h.querySelector('.mg-here');
+    if (dot.hidden === here) dot.hidden = !here;
+    if (sr.hidden === here) sr.hidden = !here;
+    const cnt = h.querySelector('.mg-count');
+    const txt = n ? String(n > 99 ? '99+' : n) : '';
+    if (cnt.textContent !== txt) cnt.textContent = txt;
+    if (cnt.hidden !== !n) cnt.hidden = !n;
+  }
+}
+{
+  const open = menuOpenSet();
+  for (const sec of document.querySelectorAll('#menu .menu-sec')) {
+    setMenuGroup(sec, open.has(sec.dataset.group), { save: false });
+    // Enter·Space 는 단추가 click 으로 바꿔 준다
+    sec.querySelector('.menu-group').addEventListener('click', () => setMenuGroup(sec, !sec.classList.contains('open')));
+  }
+  // 활성 항목·배지는 여러 곳(syncMenu · 질문함 · 모듈 조각)이 고친다 — 메뉴 안의 바뀜을 보고 머리를 맞춘다
+  new MutationObserver(syncMenuGroups).observe($('menu'), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden'] });
 }
 // ───── 사이드바 접기(디자인 #782 · #1740): ≥1000 에서 사이드바(메뉴 + 대화 목록)를 아이콘 줄(64px)로 — 대화 목록은 숨는다 · 이 브라우저에 기억 · 기억이 없으면 펼친 채 ─────
 function setRail(collapsed, remember) {
@@ -965,7 +1015,11 @@ $('tree-toggle-all').addEventListener('click', () => {
   saveCollapsed(c);
   renderList();
 });
-$('search').addEventListener('input', renderList);
+// 검색(마스터 #3190 · 늘 보임): 메인 채팅방 + 지금 탭의 절을 거른다 — 스레드 탭은 스레드 제목, 태그 탭은 태그 이름
+$('search').addEventListener('input', () => {
+  renderList();
+  renderTagList();
+});
 $('thread-filter').addEventListener('change', () => {
   store('bs.filter', $('thread-filter').value);
   renderList();
@@ -974,10 +1028,11 @@ $('thread-filter').addEventListener('change', () => {
   const f = store('bs.filter');
   if (f && FILTERS[f]) $('thread-filter').value = f;
 }
-// 대화 목록 탭(마스터 #2935) — 사이드바 하단에서 메인 채팅방·태그·스레드 절 중 하나만 보인다. 마지막 탭은 이 브라우저에 기억
-const SIDE_TABS = ['room', 'tags', 'threads'];
+// 대화 목록 탭(마스터 #2935 · #3190) — 검색·메인 채팅방은 위에 고정이고, 그 아래 태그·스레드 절 중 하나만 보인다. 마지막 탭은 이 브라우저에 기억
+// 처음은 스레드 · 옛 «메인» 탭(room)을 기억하고 있으면 스레드로 읽는다
+const SIDE_TABS = ['tags', 'threads'];
 function setSideTab(tab, { save = true } = {}) {
-  if (!['room', 'tags', 'threads'].includes(tab)) tab = 'room';
+  if (!SIDE_TABS.includes(tab)) tab = 'threads';
   $('sidebar').dataset.sideTab = tab;
   for (const b of document.querySelectorAll('#side-tabs .side-tab')) {
     const on = b.dataset.sideTab === tab;
@@ -999,7 +1054,7 @@ $('side-tabs').addEventListener('keydown', (e) => {
   document.getElementById(`side-tab-${next}`)?.focus();
   e.preventDefault();
 });
-setSideTab(store('bs.side-tab') ?? 'room', { save: false });
+setSideTab(store('bs.side-tab') ?? 'threads', { save: false });
 function focusList() {
   const a = document.querySelector('.conv-item.active') ?? document.querySelector('.conv-item');
   if (a) a.focus();
@@ -1106,8 +1161,8 @@ async function openThread(id) {
   setDrawer(false);
   S.cur = id;
   store('bs.cur', id);
-  // 메인 탭에서 스레드가 열리면(링크·분기 등) 스레드 탭으로 — 고른 탭을 다른 쪽으로 되돌리지는 않는다(#2935)
-  if ($('sidebar').dataset.sideTab === 'room' && threadById(id) && threadById(id).kind !== 'room') setSideTab('threads', { save: false });
+  // 스레드가 열리면(링크·분기 등) 스레드 탭으로 — 목록에 지금 대화가 보이게 · 기억한 탭은 안 바꾼다(#2935 · #3190 메인 탭이 없어져 태그 탭에서도)
+  if ($('sidebar').dataset.sideTab !== 'threads' && threadById(id) && threadById(id).kind !== 'room') setSideTab('threads', { save: false });
   syncMdToggle();
   S.messages = [];
   S.seen = new Set();
@@ -1465,17 +1520,9 @@ async function loadContext() {
   if (th !== S.cur) return;
   S.context = ctx;
   $('context-box').hidden = S.context.length === 0;
-  $('context-count').textContent = `(${S.context.length})`;
+  $('context-count').textContent = String(S.context.length);
   $('context').replaceChildren(...S.context.map((m) => msgEl(m, true)));
-  // 맥락의 마지막 글은 접힌 채로도 보인다(마스터 #448) — 펼치면 목록에 있으니 숨긴다(두 번 안 보이게)
-  const last = S.context[S.context.length - 1];
-  const prev = last ? msgEl(last, true) : null;
-  if (prev) prev.removeAttribute('id');
-  $('context-last').replaceChildren(...(prev ? [prev] : []));
-  syncContextLast();
-}
-function syncContextLast() {
-  $('context-last').hidden = $('context-box').hidden || $('context-box').open || !S.context?.length;
+  $('context-box').open = false; // 대화를 바꾸면 접힌 채로(마스터 #3150 — 눌러야 나온다)
 }
 
 // ───── 메시지 ─────
@@ -1492,7 +1539,18 @@ function insertMsg(m) {
     S.messages.splice(i, 0, m);
     $('messages').insertBefore(node, nextEl);
   }
+  retireSteps(m);
   return true;
+}
+/** 새 단계 카드가 들어오면 같은 에이전트의 앞 카드에 남은 «완료» 단추를 «새 카드로 넘어감»으로 바꾼다(#3138) */
+function retireSteps(m) {
+  if (!/^```steps\b/m.test(m.body ?? '')) return;
+  for (const x of S.messages) {
+    if (x.seq >= m.seq || x.author_id !== m.author_id) continue;
+    for (const row of $(`m${x.seq}`)?.querySelectorAll('.steps-actions') ?? []) {
+      if (row.querySelector('button')) row.replaceChildren(el('span', { class: 'steps-done muted' }, t('app.steps_superseded', { seq: m.seq })));
+    }
+  }
 }
 // ───── 원문 → 답 묶어 보이기(마스터 #2039) ─────
 // 지시를 잇달아 보내도 «원문1 > 원문1의 답 > 원문2 > 원문2의 답»으로 보이게, 에이전트 글이 이 화면에 있는 글에 답장(reply_to_seq)이면
@@ -1609,6 +1667,7 @@ function loadOlder(limit = PAGE) {
     const bar = $('older-bar');
     if (bar) bar.after(...nodes);
     else sc.prepend(...nodes);
+    for (const m of fresh) retireSteps(m);
     arrangeMsgs();
     renderRunLines();
     if (anchor) sc.scrollTop += anchor.e.getBoundingClientRect().top - sc.getBoundingClientRect().top - anchor.off;
@@ -1681,6 +1740,7 @@ async function fetchNew(onPage) {
       if (first) {
         S.hasOlder = r.has_more;
         $('messages').append(...r.messages.filter((m) => !S.seen.has(m.seq)).map((m) => (S.seen.add(m.seq), S.messages.push(m), added++, msgEl(m, false))));
+        for (const m of S.messages) retireSteps(m); // 한꺼번에 그릴 때는 뒤 글이 아직 S.messages 에 없다
       } else for (const m of r.messages) if (insertMsg(m)) added++;
       S.cursor = Math.max(S.cursor, r.next_cursor);
       if (onPage) onPage(added, S.cursor, !first && r.has_more);
@@ -1735,8 +1795,9 @@ function syncToBottom() {
   b.hidden = !far;
   if (!far) return;
   const r = sc.getBoundingClientRect();
-  b.style.right = `${Math.max(12, window.innerWidth - r.right + 18)}px`;
-  b.style.bottom = `${Math.max(12, window.innerHeight - r.bottom + 18)}px`;
+  const z = uiZoom(); // 재는 값은 화면 px, 쓰는 값은 body zoom 안 px
+  b.style.right = `${Math.max(12, (window.innerWidth - r.right) / z + 18)}px`;
+  b.style.bottom = `${Math.max(12, (window.innerHeight - r.bottom) / z + 18)}px`;
 }
 $('to-bottom').addEventListener('click', () => {
   const sc = bottomScroller();
@@ -1747,6 +1808,40 @@ $('to-bottom').addEventListener('click', () => {
 });
 for (const id of ['messages', 'tag-page']) $(id).addEventListener('scroll', syncToBottom, { passive: true });
 window.addEventListener('resize', syncToBottom);
+// ───── 화면 크기(마스터 #3148 «모바일에서 UI 가 크다 · 상단에 −+») ─────
+// body 에 CSS zoom 을 건다(70~130% · 10% 칸). 배율을 누르면 100%. 이 브라우저에 기억. 좁은 화면(≤760)에서만 단추가 보이고,
+// 넓은 화면으로 바뀌면 배율을 풀어(브라우저 확대가 있다) 단추 없이 갇히지 않게 한다. 위치를 px 로 다시 쓰는 곳은 uiZoom() 으로 나눈다.
+const UI_ZOOM_KEY = 'bs.ui-zoom';
+const UI_ZOOM_MIN = 0.7;
+const UI_ZOOM_MAX = 1.3;
+const narrowMq = window.matchMedia ? window.matchMedia('(max-width: 760px)') : { matches: false };
+let uiZoomPref = (() => {
+  const v = Number(localStorage.getItem(bsKey(UI_ZOOM_KEY)));
+  return v >= UI_ZOOM_MIN && v <= UI_ZOOM_MAX ? Math.round(v * 10) / 10 : 1;
+})();
+function uiZoom() {
+  return narrowMq.matches ? uiZoomPref : 1;
+}
+function applyUiZoom() {
+  const z = uiZoom();
+  document.body.style.zoom = z === 1 ? '' : String(z);
+  const val = $('ui-zoom-val');
+  if (val) val.textContent = `${Math.round(uiZoomPref * 100)}%`;
+  if ($('ui-zoom-out')) $('ui-zoom-out').disabled = uiZoomPref <= UI_ZOOM_MIN + 0.001;
+  if ($('ui-zoom-in')) $('ui-zoom-in').disabled = uiZoomPref >= UI_ZOOM_MAX - 0.001;
+  window.dispatchEvent(new Event('bs-ui-zoom'));
+}
+function setUiZoom(v) {
+  uiZoomPref = Math.min(UI_ZOOM_MAX, Math.max(UI_ZOOM_MIN, Math.round(v * 10) / 10));
+  if (uiZoomPref === 1) localStorage.removeItem(bsKey(UI_ZOOM_KEY));
+  else localStorage.setItem(bsKey(UI_ZOOM_KEY), String(uiZoomPref));
+  applyUiZoom();
+}
+$('ui-zoom-out')?.addEventListener('click', () => setUiZoom(uiZoomPref - 0.1));
+$('ui-zoom-in')?.addEventListener('click', () => setUiZoom(uiZoomPref + 0.1));
+$('ui-zoom-val')?.addEventListener('click', () => setUiZoom(1));
+narrowMq.addEventListener?.('change', applyUiZoom);
+applyUiZoom();
 // ───── 폰 키보드 · 폴드 화면 전환(마스터 #2025·#2027) ─────
 // 키보드: viewport 의 interactive-widget=resizes-content 가 앱 높이를 줄이게 하고, 그 값을 무시하는 브라우저는 실제로 보이는 높이(visualViewport)를
 // 앱 높이로 넣고 페이지가 밀렸으면 맨 위로 되돌린다(상단 바가 화면 밖으로 밀려 올라가던 것). 사용자가 손으로 확대한 동안은 손대지 않는다.
@@ -1760,9 +1855,10 @@ window.addEventListener('resize', syncToBottom);
     if (!vv) return;
     const zoomed = Math.abs((vv.scale || 1) - 1) > 0.01;
     const h = zoomed ? '' : `${Math.round(vv.height)}px`;
-    if (root.style.height !== h) {
+    const bh = zoomed ? '' : `${Math.round(vv.height / uiZoom())}px`; // body 에 zoom 이 걸리면 지정 높이도 배율만큼 커진다
+    if (root.style.height !== h || document.body.style.height !== bh) {
       root.style.height = h;
-      document.body.style.height = h;
+      document.body.style.height = bh;
     }
     if (!zoomed && (window.scrollY || root.scrollTop || document.body.scrollTop)) window.scrollTo(0, 0);
   };
@@ -1783,6 +1879,7 @@ window.addEventListener('resize', syncToBottom);
     unzoom();
     fit();
   });
+  window.addEventListener('bs-ui-zoom', fit);
   fit();
 }
 // 새 글이 붙거나 목록이 다시 그려지면 바닥까지 거리가 바뀐다 — 스크롤 없이도 다시 잰다
@@ -1998,16 +2095,19 @@ function renderTagList() {
   const showArchived = $('tag-show-archived').checked;
   const showHidden = $('tag-show-hidden').checked;
   // 기본 목록 = 살아 있고 안 숨긴 것 · 보관(체크) · 숨김(체크) · 휴지통(마스터만 · 마이그레이션 21) — 묶음은 접힘 상태를 기억한다
-  const live = S.tags.filter((x) => !x.archived_at && !x.hidden_at && !x.deleted_at);
-  const archived = S.tags.filter((x) => !!x.archived_at && !x.deleted_at);
-  const hidden = S.tags.filter((x) => !!x.hidden_at && !x.archived_at && !x.deleted_at);
-  const trash = S.me?.is_master ? S.tags.filter((x) => !!x.deleted_at) : [];
+  // 검색(마스터 #3190): 태그 이름에 든 것만 · 찾는 동안은 접힘(최근 3개)을 풀고 맞는 것을 다 보인다
+  const q = $('search').value.trim().toLowerCase().replace(/^#/, '');
+  const all = q ? S.tags.filter((x) => x.name.toLowerCase().includes(q)) : S.tags;
+  const live = all.filter((x) => !x.archived_at && !x.hidden_at && !x.deleted_at);
+  const archived = all.filter((x) => !!x.archived_at && !x.deleted_at);
+  const hidden = all.filter((x) => !!x.hidden_at && !x.archived_at && !x.deleted_at);
+  const trash = S.me?.is_master ? all.filter((x) => !!x.deleted_at) : [];
   // 접힘(마스터 #1879): 살아 있는 태그는 기본 최근 부른 3개만(서버가 last_called_at 내림차순으로 줌) · 목록 위 «열기 (n개 더)»/«접기» ·
   // 상태는 이 브라우저에 기억 · 지금 연 태그가 3개 밖이면 접혀 있어도 그 줄은 남긴다 · 숨김·보관·휴지통 묶음은 원래 접힌 한 줄이라 그대로
   const open = store('bs.tags-open') === '1';
-  const shown = open ? live : live.filter((x, i) => i < TAG_FOLD || (S.mode === 'tag' && S.tagCur === x.id));
+  const shown = open || q ? live : live.filter((x, i) => i < TAG_FOLD || (S.mode === 'tag' && S.tagCur === x.id));
   const btn = $('tag-more');
-  btn.hidden = live.length <= TAG_FOLD;
+  btn.hidden = !!q || live.length <= TAG_FOLD;
   const rest = live.length - shown.length;
   btn.textContent = open ? t('app.tag_fold') : rest ? t('app.tag_unfold', { n: rest }) : t('app.tag_unfold_all');
   btn.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -2020,7 +2120,7 @@ function renderTagList() {
   if (showHidden && hidden.length) group('hidden', t('app.tag_hidden_n', { n: hidden.length }), hidden);
   if (showArchived && archived.length) group('archived', t('app.tag_archived_n', { n: archived.length }), archived);
   if (trash.length) group('trash', t('app.tag_trash_n', { n: trash.length }), trash);
-  nav.replaceChildren(...(items.length ? items : [el('div', { class: 'empty-list' }, t('app.no_tags'))]));
+  nav.replaceChildren(...(items.length ? items : [el('div', { class: 'empty-list' }, q ? t('app.no_search_results') : t('app.no_tags'))]));
 }
 $('tag-more').addEventListener('click', () => {
   store('bs.tags-open', store('bs.tags-open') === '1' ? '0' : '1');
@@ -3918,7 +4018,7 @@ function connectWs() {
       loadTags()
         .then(() => S.mode === 'tag' && S.tagCur && showTag(S.tagCur))
         .catch(() => {});
-    } else if (n.t === 'run') {
+    } else if (n.t === 'delivery' || n.t === 'run') {
       if (n.thread_id === S.cur) runsSoon();
       queueLive();
       refreshRunsPage();
@@ -4452,9 +4552,10 @@ function tagSuggest(ta) {
     );
     if (st.opts[st.i]?.tag || st.opts[st.i]?.create) ta.setAttribute('aria-activedescendant', `tgs-${st.i}`);
     const r = ta.getBoundingClientRect();
-    box.style.left = `${Math.round(r.left)}px`;
-    box.style.bottom = `${Math.round(window.innerHeight - r.top + 4)}px`;
-    box.style.width = `${Math.round(Math.min(Math.max(r.width, 220), 340))}px`;
+    const z = uiZoom();
+    box.style.left = `${Math.round(r.left / z)}px`;
+    box.style.bottom = `${Math.round((window.innerHeight - r.top) / z + 4)}px`;
+    box.style.width = `${Math.round(Math.min(Math.max(r.width / z, 220), 340))}px`;
     box.hidden = false;
   };
   const refresh = () => {

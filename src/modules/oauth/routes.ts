@@ -190,6 +190,8 @@ export function oauthRoutes(fastify: FastifyInstance, ctx: ModuleCtx): void {
       try {
         reply.header('X-Form-Action', new URL(uri).origin);
       } catch {}
+      // 양식 POST 에 Origin 이 실리게(no-referrer 면 Origin: null → bad_origin · 마스터 #3140). same-origin 이라 claude.ai 로 가는 리다이렉트엔 Referer 가 안 간다
+      reply.header('Referrer-Policy', 'same-origin');
     };
 
     f.get('/oauth/authorize', async (req, reply) => {

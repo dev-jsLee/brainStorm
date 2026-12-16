@@ -59,19 +59,20 @@ const [cn, cv] = ctx.cookie.split('=');
 const results = [];
 const problems = [];
 
-async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, aux = false, navW = 0, sheet = false, name }) {
+async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, aux = false, navW = 0, sheet = false, menuOpen = '', tabSwitch = false, name }) {
   const bctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, deviceScaleFactor: 1 });
   await bctx.addCookies([{ name: cn, value: cv, domain: u.hostname, path: '/' }]);
   await bctx.addInitScript(
-    ([c, a, nw]) => {
+    ([c, a, nw, mo]) => {
       localStorage.setItem('bs.lang', 'ko');
+      localStorage.setItem('bs.menu-open', mo); // 메뉴 묶음(#3190) — 기본은 모두 접힘
       if (nw) localStorage.setItem('bs.nav-w', String(nw));
       if (c !== null) localStorage.setItem('bs.rail', c ? 'collapsed' : 'open');
       localStorage.setItem('bs.aux-open', a ? '1' : '0');
       localStorage.setItem('bs.aux-tab', 'runs');
       localStorage.setItem('bs.side-tab', 'threads'); // 대화 목록 탭(#2935) — 옛 검사는 스레드 절이 보이는 꼴을 잰다
     },
-    [collapsed, aux, navW],
+    [collapsed, aux, navW, menuOpen],
   );
   const page = await bctx.newPage();
   const errs = [];
@@ -137,8 +138,29 @@ async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, a
       sheetItems: vis($('#t-sheet')) ? [...document.querySelectorAll('#t-sheet button')].map((b) => b.textContent.trim()) : null,
       tagRows: (() => { const tp = $('#tag-pick'); return vis(tp) ? Math.round(tp.getBoundingClientRect().height) : 0; })(),
       logout: rect($('.menu-item.menu-logout')),
+      // 고정 칸(#3190): 검색·메인 채팅방
+      pin: rect($('.side-pin')),
+      // 메뉴 묶음(#3190): 머리 보임 · 펼침 · 보이는 항목 수 / 기능상 있는 항목 수
+      groups: [...document.querySelectorAll('#menu .menu-sec')].map((x) => ({
+        g: x.dataset.group,
+        open: x.classList.contains('open'),
+        head: rect(x.querySelector('.menu-group')),
+        shown: [...x.querySelectorAll('.menu-item')].filter(vis).length,
+        total: [...x.querySelectorAll('.menu-item')].filter((b) => !b.hidden).length,
+        items: [...x.querySelectorAll('.menu-item')].filter(vis).map((b) => rect(b)),
+      })),
     };
   });
+  // 탭을 바꿔도 고정 칸(검색·메인 채팅방)이 같은 자리에 남는지(#3190)
+  if (tabSwitch && info.sidebar) {
+    const other = (await page.evaluate(() => document.getElementById('sidebar').dataset.sideTab)) === 'tags' ? 'threads' : 'tags';
+    await page.click(`#side-tab-${other}`);
+    await page.waitForTimeout(150);
+    info.afterSwitch = await page.evaluate(() => {
+      const r = (e) => { if (!e || !e.getClientRects().length) return null; const b = e.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }; };
+      return { tab: document.getElementById('sidebar').dataset.sideTab, search: r(document.getElementById('search')), rooms: r(document.querySelector('.side-rooms')), tags: r(document.querySelector('.side-tags')), threads: r(document.querySelector('.side-threads')) };
+    });
+  }
   const file = `${name}.png`;
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, file) });
   const p = [];
@@ -181,11 +203,41 @@ async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, a
     }
   }
   if ((mode === 'runs' || mode === 'audit') && (open || drawer) && !info.threadList) p.push('페이지 화면에서 스레드 목록이 안 보임');
-  if (mode.startsWith('tag/') && (info.search || info.threadsSec || !info.tagList)) p.push('태그 방: 검색·스레드 절 숨김 · 태그 절 보임 기대');
+  if (mode.startsWith('tag/') && (!info.search || !info.roomsSec || info.threadsSec || !info.tagList)) p.push('태그 방: 고정 칸(검색·채팅방) + 태그 절 · 스레드 절 숨김 기대(#1700 · #3190)');
   // 대화 목록 탭(#2935): 목록이 보이면 하단 탭도 보이고 목록 아래에 붙는다 · 한 번에 한 절만
   if (info.sidebar && (!info.sideTabs || info.sideTabs.b > info.nav.b + 1 || info.sideTabs.y < info.sidebar.y)) p.push('대화 목록 탭이 사이드바 하단에 안 보임'); // 키 낮은 창은 #nav 가 스크롤 — 탭은 sticky 로 바닥에 붙는다
   if (!info.sidebar && info.sideTabs) p.push('목록이 숨었는데 탭이 보임');
-  if (info.sidebar && [info.roomsSec, info.tagsSec, info.threadsSec].filter(Boolean).length !== 1) p.push('목록 탭: 절이 하나만 보여야 함');
+  if (info.sidebar && [info.tagsSec, info.threadsSec].filter(Boolean).length !== 1) p.push('목록 탭: 태그·스레드 절 중 하나만 보여야 함');
+  // 고정 칸(#3190): 목록이 보이면 검색·메인 채팅방이 늘 보이고, 탭 절보다 위
+  if (info.sidebar) {
+    const paneSec = info.tagsSec ?? info.threadsSec;
+    if (!info.pin || !info.search || !info.roomsSec) p.push('고정 칸(검색·메인 채팅방)이 안 보임');
+    else if (Math.abs(info.pin.y - info.sidebar.y) > 1) p.push(`고정 칸이 목록 맨 위에 붙지 않음(${info.pin.y} vs ${info.sidebar.y})`); // 목록을 굴리면 탭 절 위끝은 고정 칸 뒤로 간다(sticky)
+    else if (paneSec && paneSec.b <= info.pin.b) p.push('탭 절이 고정 칸 아래로 이어지지 않음');
+    else if (info.search.r > info.sidebar.r + 1 || info.roomsSec.r > info.sidebar.r + 1) p.push('고정 칸이 사이드바 밖으로 넘침');
+  }
+  if (info.afterSwitch) {
+    const a = info.afterSwitch;
+    if (!a.search || !a.rooms || a.search.y !== info.search?.y || a.rooms.y !== info.roomsSec?.y) p.push(`탭을 바꾸니 고정 칸이 움직임/사라짐 ${JSON.stringify(a)}`);
+    if (!(a.tab === 'tags' ? a.tags && !a.threads : a.threads && !a.tags)) p.push(`탭 전환 뒤 절이 안 바뀜 ${JSON.stringify(a)}`);
+  }
+  // 메뉴 묶음(#3190): 레일(≥1000 접힘 · 761–999 닫힘)은 접힘 무시 — 머리 숨김·항목 전부 · 펼친 사이드바·서랍은 머리 보임 · 열린 묶음만 항목
+  const rail = (w >= 1000 && collapsed && !drawer) || (w > 760 && w < 1000 && !drawer);
+  const menuShown = w > 760 || drawer;
+  if (menuShown) {
+    for (const gi of info.groups) {
+      if (rail) {
+        if (gi.head) p.push(`레일인데 묶음 머리(${gi.g})가 보임`);
+        if (gi.shown !== gi.total) p.push(`레일인데 «${gi.g}» 아이콘 ${gi.shown}/${gi.total}`);
+      } else {
+        if (!gi.head) p.push(`묶음 머리(${gi.g})가 안 보임`);
+        else if (nav && gi.head.r > nav.r + 1) p.push(`묶음 머리(${gi.g})가 nav 밖으로 넘침`);
+        if (gi.open ? gi.shown !== gi.total : gi.shown !== 0) p.push(`«${gi.g}» ${gi.open ? '열림' : '접힘'}인데 항목 ${gi.shown}/${gi.total}`);
+        for (const it of gi.items) if (nav && it.r > nav.r + 1) p.push(`«${gi.g}» 항목이 nav 밖으로 넘침`);
+      }
+    }
+    if (!rail && menuOpen === '' && info.groups.some((gi) => gi.open)) p.push('기본인데 열린 묶음이 있음');
+  }
   if (info.sidebar && !mode.startsWith('tag/') && !info.threadsSec) p.push('스레드 탭인데 스레드 절이 안 보임');
   if (info.lang && nav && (info.lang.r > nav.r + 1)) p.push('언어 고르기가 nav 밖으로 나감');
   if (info.toBottom && info.messages && (info.toBottom.r > info.messages.r || info.toBottom.x < info.messages.x || info.toBottom.b > info.messages.b)) p.push('가장 아래로 단추가 대화 칸 밖');
@@ -244,6 +296,19 @@ await shot({ w: 900, h: 700, collapsed: null, mode: 'thread', name: '900x700-thr
 await shot({ w: 900, h: 700, collapsed: null, mode: 'thread', drawer: true, name: '900x700-thread-drawer' });
 await shot({ w: 1065, h: 793, collapsed: false, mode: 'runs', name: '1065x793-runs-open' });
 await shot({ w: 844, h: 390, collapsed: null, mode: 'thread', name: '844x390-thread-closed' });
+
+// 마스터 #3190: 1400·390(서랍) × 메뉴 묶음 모두 접힘/모두 펼침 · 탭을 바꿔도 고정 칸 그대로
+await shot({ w: 1400, h: 900, collapsed: false, mode: 'convo', tabSwitch: true, name: '1400-convo-menus-closed' });
+await shot({ w: 1400, h: 900, collapsed: false, mode: 'convo', menuOpen: 'work,agents,admin', tabSwitch: true, name: '1400-convo-menus-open' });
+await shot({ w: 1400, h: 900, collapsed: true, mode: 'convo', menuOpen: 'agents', name: '1400-convo-rail-some-open' });
+await shot({ w: 390, h: 844, collapsed: null, mode: 'convo', drawer: true, tabSwitch: true, name: '390-convo-drawer-menus-closed' });
+await shot({ w: 390, h: 844, collapsed: null, mode: 'convo', drawer: true, menuOpen: 'work,agents,admin', name: '390-convo-drawer-menus-open' });
+await shot({ w: 900, h: 900, collapsed: null, mode: 'convo', drawer: true, menuOpen: 'work', name: '900-convo-drawer-work-open' });
+{
+  const y = (n) => results.find((r) => r.name === n)?.info.sidebar?.y;
+  for (const [a, b] of [['1400-convo-menus-closed', '1400-convo-menus-open'], ['390-convo-drawer-menus-closed', '390-convo-drawer-menus-open']])
+    console.log(`메뉴 묶음 모두 접힘 → 대화 목록 위끝 y=${y(a)} (모두 펼침 y=${y(b)} · ${y(b) - y(a)}px 올라옴) — ${a.split('-')[0]}px`);
+}
 
 await browser.close();
 if (SHOTS) fs.writeFileSync(path.join(SHOTS, 'layout.json'), JSON.stringify(results, null, 1));
