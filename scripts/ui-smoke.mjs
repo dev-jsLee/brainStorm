@@ -847,6 +847,17 @@ $('tree-toggle-all').click();
 ok(!$('thread-list').textContent.includes('정리 자식') && $('tree-toggle-all').textContent === '모두 펼치기', '«모두 접기»');
 $('tree-toggle-all').click();
 ok($('thread-list').textContent.includes('정리 손자'), '«모두 펼치기»');
+// 최근 순(마스터 #3301): 새 스레드가 위 → 손자에 글이 오면 부모 가지 째 맨 위로
+const G = w.__S.threads.find((t) => t.title === '정리 손자').id;
+await new Promise((r) => setTimeout(r, 20));
+await M('POST', '/api/threads', { title: '정리 최근' });
+const rowIdx = (title) => $$('#thread-list .conv-row').indexOf(rowOf(title));
+await until(() => rowOf('정리 최근') && rowIdx('정리 최근') < rowIdx('정리 부모'), 5000, 'newer top-level first');
+ok(rowIdx('정리 최근') === 0, '새로 만든 스레드가 맨 위');
+await new Promise((r) => setTimeout(r, 20));
+await M('POST', `/api/threads/${G}/messages`, { client_key: 'cl-g1', body: '손자 글' });
+await until(() => rowIdx('정리 부모') < rowIdx('정리 최근'), 5000, 'grandchild activity lifts parent');
+ok(rowIdx('정리 부모') === 0 && rowIdx('정리 자식') === 1 && rowIdx('정리 손자') === 2, '손자에 글 → 부모 가지 째 맨 위(부모·자식·손자 순)');
 
 // 보관: 확인 → 읽기 전용 · 진행 중 필터에서 빠짐 · «보관 포함»에서 배지
 ok(!$('t-menu').hidden && !$('st-archive').hidden && $('st-unarchive').hidden && $('st-restore').hidden, '정리 메뉴: 열린 스레드는 보관·숨김·휴지통');

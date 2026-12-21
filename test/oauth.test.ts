@@ -321,12 +321,22 @@ describe('MCP OAuth', () => {
     const rt = await callTool(ctx, tokens.access_token, 'read_thread', { thread_id: open, limit: 5 });
     assert.equal(rt.isError, false);
     assert.deepEqual(dq(open), ['acked'], 'read_thread 가 전달 대기를 닫음');
-    // 글쓰기만으로도 닫힌다(읽지 않고 바로 답할 때)
+    // #3363: 읽은 글·답장한 글만 닫힌다 — 안 읽은 앞 지시는 남는다
     await post(ctx, open, '두 번째 지시', { recipients: ['duet'] });
-    assert.deepEqual(dq(open), ['acked', 'pending']);
-    const w2 = await callTool(ctx, tokens.access_token, 'post_message', { thread_id: open, body: '받았음' });
+    await post(ctx, open, '세 번째 지시', { recipients: ['duet'] });
+    const q = ctx.app.db.prepare("SELECT message_seq FROM deliveries WHERE recipient_id = 'duet' AND thread_id = ? ORDER BY message_seq").all(open).map((r: any) => r.message_seq as number);
+    assert.deepEqual(dq(open), ['acked', 'pending', 'pending']);
+    const one = await callTool(ctx, tokens.access_token, 'read_thread', { thread_id: open, limit: 1 });
+    assert.deepEqual(one.structuredContent.messages.map((m: any) => m.seq), [q[2]]);
+    assert.deepEqual(dq(open), ['acked', 'pending', 'acked'], '돌려준 글만 닫고 안 읽은 앞 지시는 대기');
+    const turn = await callTool(ctx, tokens.access_token, 'log_turn', { thread_id: open, user_text: '딴 이야기', reply: '딴 답' });
+    assert.equal(turn.isError, false);
+    const w2 = await callTool(ctx, tokens.access_token, 'post_message', { thread_id: open, body: '혼잣말' });
     assert.equal(w2.isError, false);
-    assert.deepEqual(dq(open), ['acked', 'acked'], 'post_message 가 전달 대기를 닫음');
+    assert.deepEqual(dq(open), ['acked', 'pending', 'acked'], 'log_turn · 답장 아닌 글은 닫지 않음');
+    const w3 = await callTool(ctx, tokens.access_token, 'post_message', { thread_id: open, body: '받았음', reply_to_seq: q[1] });
+    assert.equal(w3.isError, false);
+    assert.deepEqual(dq(open), ['acked', 'acked', 'acked'], '답장한 글은 닫음');
     assert.equal(rt.structuredContent.messages.at(-1).seq, seq);
     const range = await callTool(ctx, tokens.access_token, 'read_thread', { thread_id: open, from_seq: seq, to_seq: seq });
     assert.deepEqual(range.structuredContent.messages.map((m: any) => m.seq), [seq]);
@@ -382,6 +392,14 @@ describe('MCP OAuth', () => {
     assert.match(m.body, /세 통 왔음\./);
     const again = await callTool(ctx, tokens.access_token, 'log_turn', { user_text: '오늘 메일 뭐 왔어?\n두 줄', reply: '세 통 왔음.', client_key: 'turn-1' });
     assert.equal(again.structuredContent.duplicate, true);
+    // #3363: 합산 한도(머리말·인용 기호 포함) — 넘으면 이유를 알려 거절, 딱 맞으면 받음
+    const long = await callTool(ctx, tokens.access_token, 'log_turn', { user_text: 'a'.repeat(16000), reply: 'b'.repeat(16000) });
+    assert.equal(long.isError, true);
+    assert.match(long.content[0].text, /body_too_long/);
+    const over = Number(/(\d+)자 이상/.exec(long.content[0].text)![1]);
+    const fit = await callTool(ctx, tokens.access_token, 'log_turn', { user_text: 'a'.repeat(16000), reply: 'b'.repeat(16000 - over) });
+    assert.equal(fit.isError, false, fit.content[0].text);
+    assert.equal(fit.structuredContent.message.body.length, ctx.cfg.bodyMaxChars);
     // 다른 방을 직접 주면 그 방 권한을 본다
     const wd = await callTool(ctx, tokens.access_token, 'log_turn', { thread_id: other, user_text: 'a', reply: 'b' });
     assert.equal(wd.isError, true);

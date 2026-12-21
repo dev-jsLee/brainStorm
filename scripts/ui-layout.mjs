@@ -59,7 +59,7 @@ const [cn, cv] = ctx.cookie.split('=');
 const results = [];
 const problems = [];
 
-async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, aux = false, navW = 0, sheet = false, menuOpen = '', tabSwitch = false, name }) {
+async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, aux = false, navW = 0, sheet = false, menuOpen = '', clickGroups = [], tabSwitch = false, name }) {
   const bctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, deviceScaleFactor: 1 });
   await bctx.addCookies([{ name: cn, value: cv, domain: u.hostname, path: '/' }]);
   await bctx.addInitScript(
@@ -87,6 +87,7 @@ async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, a
   if (drawer) {
     await page.click('#menu-btn');
     await page.waitForTimeout(350);
+    for (const g of clickGroups) { await page.click(`#mg-${g}`); await page.waitForTimeout(150); }
   }
   // 대화는 조금 올려서 «가장 아래로» 단추가 뜨게
   if (mode === 'convo') {
@@ -236,7 +237,13 @@ async function shot({ w, h, collapsed, mode, scheme = 'light', drawer = false, a
         for (const it of gi.items) if (nav && it.r > nav.r + 1) p.push(`«${gi.g}» 항목이 nav 밖으로 넘침`);
       }
     }
-    if (!rail && menuOpen === '' && info.groups.some((gi) => gi.open)) p.push('기본인데 열린 묶음이 있음');
+    if (!rail && menuOpen === '' && !clickGroups.length && info.groups.some((gi) => gi.open)) p.push('기본인데 열린 묶음이 있음');
+    // ≤760 서랍(#3225): 넓은 화면과 같은 세로 아코디언 — 머리가 세로로 쌓이고 누른 묶음이 모두 열려 있음(여럿 열림)
+    if (w <= 760 && drawer && !rail) {
+      const ys = info.groups.map((gi) => gi.head?.y).filter((v) => v != null);
+      for (let k = 1; k < ys.length; k++) if (!(ys[k] > ys[k - 1] + 1)) p.push(`서랍 묶음 머리가 세로로 안 쌓임 (y ${ys.join(',')})`);
+      for (const g of new Set(clickGroups)) if (clickGroups.filter((x) => x === g).length % 2 && !info.groups.find((gi) => gi.g === g)?.open) p.push(`서랍에서 누른 «${g}» 가 닫혀 있음`);
+    }
   }
   if (info.sidebar && !mode.startsWith('tag/') && !info.threadsSec) p.push('스레드 탭인데 스레드 절이 안 보임');
   if (info.lang && nav && (info.lang.r > nav.r + 1)) p.push('언어 고르기가 nav 밖으로 나감');
@@ -303,6 +310,7 @@ await shot({ w: 1400, h: 900, collapsed: false, mode: 'convo', menuOpen: 'work,a
 await shot({ w: 1400, h: 900, collapsed: true, mode: 'convo', menuOpen: 'agents', name: '1400-convo-rail-some-open' });
 await shot({ w: 390, h: 844, collapsed: null, mode: 'convo', drawer: true, tabSwitch: true, name: '390-convo-drawer-menus-closed' });
 await shot({ w: 390, h: 844, collapsed: null, mode: 'convo', drawer: true, menuOpen: 'work,agents,admin', name: '390-convo-drawer-menus-open' });
+await shot({ w: 390, h: 844, collapsed: null, mode: 'convo', drawer: true, clickGroups: ['work', 'admin'], name: '390-convo-drawer-click-two' });
 await shot({ w: 900, h: 900, collapsed: null, mode: 'convo', drawer: true, menuOpen: 'work', name: '900-convo-drawer-work-open' });
 {
   const y = (n) => results.find((r) => r.name === n)?.info.sidebar?.y;

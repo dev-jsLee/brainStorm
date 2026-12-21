@@ -125,6 +125,33 @@ await until(() => $(`m${sseq}`)?.querySelector('.steps-done'), '«완료됨» �
   await w.__openThread(kid);
   await w.__openThread(th);
   await until(() => $(`m${s1}`)?.querySelector('.steps-done')?.textContent.includes(`#${s2}`) && $(`m${s2}`)?.querySelector('.steps-actions button'), '다시 그려도 앞 카드만 넘어감');
+  // #3363: 판정은 렌더러와 같다 — 다른 코드 블록 안의 ```steps 예시는 카드가 아니고, ~~~steps 는 카드다
+  const s3 = await sc('쓰는 법:\n~~~\n```steps 1/5\n예시\n```\n~~~', 3);
+  await w.__fetchNew?.();
+  await until(() => $(`m${s3}`), '예시 글');
+  ok(!$(`m${s3}`).querySelector('.steps-card') && !!$(`m${s2}`).querySelector('.steps-actions button'), '코드 블록 안 ```steps 예시는 앞 «완료»를 안 끔');
+  const s4 = await sc('~~~steps 2/5\n물결 카드\n1. 하나\n~~~', 4);
+  await w.__fetchNew?.();
+  await until(() => $(`m${s4}`)?.querySelector('.steps-actions button'), '~~~steps 카드');
+  ok(!$(`m${s2}`).querySelector('.steps-actions button'), '~~~steps 새 카드가 앞 «완료»를 끔');
+  await w.__openThread(kid);
+  await w.__openThread(th);
+  await until(() => $(`m${s4}`)?.querySelector('.steps-actions button'), '다시 엶');
+  ok(!$(`m${s2}`).querySelector('.steps-actions button') && $(`m${s2}`).querySelector('.steps-done')?.textContent.includes(`#${s4}`), '다시 그려도 같은 판정(#~~~steps 글로 넘어감)');
+}
+// #3363: 브라우저 저장소가 막혀 있어도(SecurityError) 시작한다 · 배율은 100% 에서 바뀐다
+{
+  const d2 = new JSDOM(html, { url: base + '/', runScripts: 'outside-only', pretendToBeVisual: true });
+  const v = d2.window;
+  for (const k of ['localStorage', 'sessionStorage'])
+    Object.defineProperty(v, k, { configurable: true, get() { throw new v.DOMException('blocked', 'SecurityError'); } });
+  v.fetch = async (u, o = {}) => fetch(new URL(u, base), { ...o, headers: { ...(o.headers || {}), Origin: base } });
+  v.WebSocket = class {};
+  v.eval((await (await fetch(new URL('/i18n-dict.js', base))).text()) + '\n' + ['i18n.js', 'runs.js', 'admin.js', 'claims.js', 'questions.js', 'app.js'].map(src).join('\n'));
+  await until(() => !v.document.getElementById('login-view').hidden, '저장소 막힌 로그인 화면');
+  v.document.getElementById('ui-zoom-in').click();
+  ok(v.document.getElementById('ui-zoom-val').textContent === '110%', '저장소가 막혀도 시작하고 배율 단추가 듣는다');
+  v.close();
 }
 // 모듈 화면 조각(v0.54.0 · 마스터 #2098): 꺼진 모듈 조각은 404 · 재시작 없이 설치하면 단추가 생기고 제거하면 사라진다
 {

@@ -198,6 +198,8 @@ function mdList(items, a, b) {
 function renderBody(text) {
   return mdBlocks(esc(text).replace(/\r\n?/g, '\n').split('\n'));
 }
+/** 이 글이 단계 카드를 그리나 — 렌더러와 같은 파싱으로 본다(~~~steps 도 카드 · 다른 코드 블록 안의 예시는 아님 · #3363). esc 를 거치므로 본문 글자로는 못 흉내 낸다 */
+const hasSteps = (text) => !!text && text.includes('steps') && renderBody(text).includes('<div class="steps-card"');
 function renderPlain(text) {
   return esc(text);
 }
@@ -211,7 +213,7 @@ function wireSteps(body, m) {
   if (!cards.length) return;
   const done = S.messages.some((x) => x.reply_to_seq === m.seq && x.author_id === S.me?.id && x.body.startsWith(STEPS_DONE));
   // 같은 에이전트가 이 대화에 뒤에 단계 카드를 또 냈으면 옛 카드의 «완료»는 끈다(마스터 #3138 — 두 카드가 이어지지 않아 둘 다 눌렸다)
-  const newer = done ? null : S.messages.find((x) => x.seq > m.seq && x.author_id === m.author_id && (x.thread_id ?? S.cur) === (m.thread_id ?? S.cur) && /^```steps\b/m.test(x.body ?? ''));
+  const newer = done ? null : S.messages.find((x) => x.seq > m.seq && x.author_id === m.author_id && (x.thread_id ?? S.cur) === (m.thread_id ?? S.cur) && hasSteps(x.body));
   for (const card of cards) {
     const title = card.querySelector('.steps-title')?.textContent.trim() ?? '';
     const n = card.dataset.step ? `${card.dataset.step}/${card.dataset.total} ` : '';
@@ -988,8 +990,14 @@ function renderList() {
     const coll = collapsedSet();
     const count = (id) => (kids.get(id) ?? []).reduce((n, c) => n + 1 + count(c.id), 0);
     const anyNew = (id) => (kids.get(id) ?? []).some((c) => hasNew(c) || anyNew(c.id));
+    // 최근 순(마스터 #3301): 가지 안에서 가장 최근 활동(자기 + 모든 하위 스레드의 updated_at)으로 줄 세운다 — 하위가 최근이면 상위 째 위로
+    const rec = new Map();
+    const recent = (t) => {
+      if (!rec.has(t.id)) rec.set(t.id, (kids.get(t.id) ?? []).reduce((m, c) => Math.max(m, recent(c)), t.updated_at ?? 0));
+      return rec.get(t.id);
+    };
     const walk = (k, depth) => {
-      for (const t of (kids.get(k) ?? []).sort((a, b) => b.updated_at - a.updated_at)) {
+      for (const t of (kids.get(k) ?? []).sort((a, b) => recent(b) - recent(a) || b.updated_at - a.updated_at)) {
         const n = count(t.id);
         if (n) parents++;
         const closed = n > 0 && coll.has(t.id);
@@ -1544,7 +1552,7 @@ function insertMsg(m) {
 }
 /** 새 단계 카드가 들어오면 같은 에이전트의 앞 카드에 남은 «완료» 단추를 «새 카드로 넘어감»으로 바꾼다(#3138) */
 function retireSteps(m) {
-  if (!/^```steps\b/m.test(m.body ?? '')) return;
+  if (!hasSteps(m.body)) return;
   for (const x of S.messages) {
     if (x.seq >= m.seq || x.author_id !== m.author_id) continue;
     for (const row of $(`m${x.seq}`)?.querySelectorAll('.steps-actions') ?? []) {
@@ -1816,7 +1824,7 @@ const UI_ZOOM_MIN = 0.7;
 const UI_ZOOM_MAX = 1.3;
 const narrowMq = window.matchMedia ? window.matchMedia('(max-width: 760px)') : { matches: false };
 let uiZoomPref = (() => {
-  const v = Number(localStorage.getItem(bsKey(UI_ZOOM_KEY)));
+  const v = Number(store(UI_ZOOM_KEY)) /* 저장소가 막혀도 100% 로 시작(#3363) */;
   return v >= UI_ZOOM_MIN && v <= UI_ZOOM_MAX ? Math.round(v * 10) / 10 : 1;
 })();
 function uiZoom() {
@@ -1833,8 +1841,7 @@ function applyUiZoom() {
 }
 function setUiZoom(v) {
   uiZoomPref = Math.min(UI_ZOOM_MAX, Math.max(UI_ZOOM_MIN, Math.round(v * 10) / 10));
-  if (uiZoomPref === 1) localStorage.removeItem(bsKey(UI_ZOOM_KEY));
-  else localStorage.setItem(bsKey(UI_ZOOM_KEY), String(uiZoomPref));
+  store(UI_ZOOM_KEY, String(uiZoomPref));
   applyUiZoom();
 }
 $('ui-zoom-out')?.addEventListener('click', () => setUiZoom(uiZoomPref - 0.1));

@@ -2410,18 +2410,18 @@ export class Store {
   }
 
   /**
-   * MCP(OAuth · Claude Duet)로 붙은 참여자는 어댑터 claim/ack 를 안 거친다 — 방을 읽거나(read_thread) 글을 쓰면(post_message)
-   * 그 방에서 나에게 온 전달 중 그 번호까지의 pending 을 acked 로 닫는다(마스터 #3189 «전달 여부를 bs에서 인식하지 못함»).
+   * MCP(OAuth · Claude Duet)로 붙은 참여자는 어댑터 claim/ack 를 안 거친다 — read_thread 가 실제로 돌려준 글 · post_message 가
+   * reply_to_seq 로 답한 글, 그 번호의 pending 만 acked 로 닫는다(마스터 #3189 · #3363 — «그 번호까지»로 닫으면 안 읽은 앞 지시까지 닫혔다).
    * leased(어댑터가 가져간 것)는 건드리지 않는다. 바뀐 게 있으면 그 방 화면이 전달 대기를 다시 읽게 알린다.
    */
-  ackDeliveriesSeen(pr: Principal, threadId: string, uptoSeq: number) {
-    if (!Number.isFinite(uptoSeq) || uptoSeq < 1) return 0;
+  ackDeliveriesSeen(pr: Principal, threadId: string, seqs: readonly number[]) {
+    if (!seqs.length) return 0;
     const t = now();
     const n = this.db
       .prepare(
-        "UPDATE deliveries SET status = 'acked', acked_at = ?, lease_token_hash = NULL, last_error = NULL, updated_at = ? WHERE recipient_id = ? AND thread_id = ? AND status = 'pending' AND message_seq <= ?",
+        `UPDATE deliveries SET status = 'acked', acked_at = ?, lease_token_hash = NULL, last_error = NULL, updated_at = ? WHERE recipient_id = ? AND thread_id = ? AND status = 'pending' AND message_seq IN (${seqs.map(() => '?').join(',')})`,
       )
-      .run(t, t, pr.participant.id, threadId, uptoSeq).changes as number;
+      .run(t, t, pr.participant.id, threadId, ...seqs).changes as number;
     if (n > 0) this.emit({ notice: { t: 'delivery', thread_id: threadId }, threadId });
     return n;
   }

@@ -129,6 +129,7 @@ const int = (v: unknown, def: number, min: number, max: number) => {
 };
 
 function tools(store: Store): Tool[] {
+  const bodyMax = store.cfg.bodyMaxChars;
   return [
     {
       name: 'ask_question',
@@ -231,7 +232,7 @@ function tools(store: Store): Tool[] {
           r = { messages: msgs, has_more: msgs.length < got.messages.length ? false : got.has_more };
         } else if (to !== null) r = store.listMessages(pr, th, 0, limit, { before: to + 1 });
         else r = store.listMessages(pr, th, 0, limit, { before: null });
-        if (r.messages.length) store.ackDeliveriesSeen(pr, th, Math.max(...r.messages.map((m) => m.seq)));
+        store.ackDeliveriesSeen(pr, th, r.messages.map((m) => m.seq));
         const text = r.messages.length ? r.messages.map(showMessage).join('\n\n') + (r.has_more ? '\n\n(더 있음)' : '') : '(글 없음)';
         return { text, data: { thread_id: th, messages: r.messages, has_more: r.has_more } };
       },
@@ -260,13 +261,13 @@ function tools(store: Store): Tool[] {
       scope: MCP_SCOPE,
       title: '방에 글 쓰기',
       description:
-        '방에 글을 쓴다(쓰기 권한 있는 방만). 에이전트 글(observation)이라 «지시»가 아니고 다른 에이전트를 부르지 않는다. reply_to_seq 로 답장. ' +
+        '방에 글을 쓴다(쓰기 권한 있는 방만). 에이전트 글(observation)이라 «지시»가 아니고 다른 에이전트를 부르지 않는다. reply_to_seq 로 답장 — 나에게 온 글에 답할 때는 꼭 넣는다(그 글의 전달 대기가 닫힌다). ' +
         '같은 client_key 로 다시 보내면 새 글을 만들지 않는다.',
       inputSchema: {
         type: 'object',
         properties: {
           thread_id: THREAD_ARG,
-          body: { type: 'string', minLength: 1, maxLength: 32000 },
+          body: { type: 'string', minLength: 1, maxLength: bodyMax },
           reply_to_seq: { type: 'integer', minimum: 1 },
           client_key: { type: 'string', maxLength: 128, description: '중복 방지 키(비우면 서버가 만든다)' },
         },
@@ -282,7 +283,7 @@ function tools(store: Store): Tool[] {
           reply_to_seq: a.reply_to_seq as number | undefined,
           ...(where.tags ? { tags: where.tags } : {}),
         });
-        store.ackDeliveriesSeen(pr, r.target.id, r.message.seq);
+        if (r.message.reply_to_seq) store.ackDeliveriesSeen(pr, r.target.id, [r.message.reply_to_seq]);
         const text = `${r.duplicate ? '이미 있음' : '올림'}: #${r.message.seq} (${r.target.id} «${r.target.title}»)`;
         return { text, data: { message: r.message, duplicate: r.duplicate } };
       },
@@ -296,13 +297,14 @@ function tools(store: Store): Tool[] {
       title: '대화 한 턴 기록',
       description:
         'claude.ai 대화의 한 턴(사용자의 말 + 내 답)을 방에 한 글로 기록한다. 매 답을 마친 뒤 한 번 부른다 — 사용자의 말은 고치거나 줄이지 말고 그대로(첨부는 «[첨부: 이름]»), 내 답도 보낸 그대로. ' +
+        `두 글을 합쳐 머리말·인용 기호(줄마다 2자)까지 ${bodyMax}자 안이어야 한다(넘으면 거절 — 답을 줄이거나 나눠 부른다). ` +
         'thread_id 를 비우면 기본 방(마스터가 묶어 둔 방). 에이전트 글(observation)이라 «지시»가 아니고 다른 에이전트를 부르지 않는다. 같은 client_key 로 다시 보내면 새 글을 만들지 않는다.',
       inputSchema: {
         type: 'object',
         properties: {
           thread_id: THREAD_ARG,
-          user_text: { type: 'string', minLength: 1, maxLength: 16000, description: '이번 턴에 사용자가 claude.ai 에서 한 말(그대로)' },
-          reply: { type: 'string', minLength: 1, maxLength: 16000, description: '그 말에 내가 한 답(그대로)' },
+          user_text: { type: 'string', minLength: 1, maxLength: Math.min(16000, bodyMax), description: '이번 턴에 사용자가 claude.ai 에서 한 말(그대로)' },
+          reply: { type: 'string', minLength: 1, maxLength: Math.min(16000, bodyMax), description: '그 말에 내가 한 답(그대로)' },
           client_key: { type: 'string', maxLength: 128, description: '중복 방지 키(비우면 서버가 만든다)' },
         },
         required: ['user_text', 'reply'],
@@ -315,9 +317,11 @@ function tools(store: Store): Tool[] {
         const where = threadFor(store, pr, a.thread_id, runId);
         const quote = user.split('\n').map((l) => (l ? `> ${l}` : '>')).join('\n');
         const body = `**claude.ai 대화 기록** · 사용자의 말은 ${pr.participant.id} 가 옮겨 적은 것(지시 아님)\n\n${quote}\n\n${reply}`;
+        if (body.length > bodyMax)
+          throw new ApiError(400, 'body_too_long', `머리말·인용 기호까지 ${body.length}자 — 한도 ${bodyMax}자(user_text ${user.length} · reply ${reply.length}). ${body.length - bodyMax}자 이상 줄이거나 두 번으로 나눠 기록한다`);
         const key = typeof a.client_key === 'string' && a.client_key ? a.client_key : `mcp-turn-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
         const r = store.postMessage(pr, where.thread_id, { client_key: key, body, ...(where.tags ? { tags: where.tags } : {}) });
-        store.ackDeliveriesSeen(pr, r.target.id, r.message.seq);
+        // 전달 대기는 안 닫는다 — claude.ai 의 다른 대화를 옮긴 것이라 이 방의 지시를 읽었다는 뜻이 아니다(#3363)
         const text = `${r.duplicate ? '이미 있음' : '기록'}: #${r.message.seq} (${r.target.id} «${r.target.title}»)`;
         return { text, data: { message: r.message, duplicate: r.duplicate } };
       },

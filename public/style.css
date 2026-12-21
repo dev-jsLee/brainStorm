@@ -693,12 +693,13 @@ button.menu-group:hover:not(:disabled) { color: var(--fg); background: var(--act
   /* ☰ 서랍 하나(마스터 #1740): 위쪽은 메뉴 3열 격자(44px 이상) · 아래쪽은 대화 목록(목록만 스크롤) · 맨 아래 언어 */
   #nav { position: fixed; top: var(--top-h); left: 0; bottom: 0; width: min(316px, 86vw); z-index: 30; transform: translateX(-105%); transition: transform .18s ease-out; }
   body.show-sidebar #nav { transform: none; box-shadow: var(--shadow-lg); }
-  /* 묶음 머리는 서랍에서도 보이고(아코디언 그대로 · #3190) 펼친 묶음의 항목이 3열 격자 */
-  #menu { gap: 4px; padding: 10px 14px; }
+  /* 서랍 메뉴(마스터 #3190 · #3225 «데스크톱처럼 세로로 · 아코디언»): 넓은 화면과 같은 세로 아코디언 — 여럿 열림 · 기억(bs.menu-open) ·
+     머리는 낮게(32px) 쌓아 접힌 높이를 줄이고, 펼친 묶음의 항목은 3열 격자 (v0.72.2 의 한 줄 탭은 걷음) */
+  #menu { gap: 2px; padding: 8px 14px; }
   .menu-label { display: none !important; }
-  button.menu-group { min-height: 36px; font-size: 12px; }
+  button.menu-group { min-height: 32px; margin-top: 0; font-size: 12px; }
   .menu-items { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 2px 0 6px; }
-  #menu > .menu-logout { margin-top: 6px; }
+  #menu > .menu-logout { margin-top: 4px; }
   .menu-item { width: auto; height: auto; min-height: 44px; padding: 4px 2px; justify-content: center; border: 1px solid var(--line); font-size: 12.5px; letter-spacing: -.01em; }
   .menu-item svg { display: none; }
   .menu-item.active { border-color: var(--accent); background: transparent; }
