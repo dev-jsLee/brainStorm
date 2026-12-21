@@ -1053,3 +1053,11 @@ body.rail-collapsed .ver-badge .ver-txt, body.rail-collapsed .ver-badge .ver-mor
 .tk-item { display: flex; align-items: center; gap: 4px; padding: 2px 0; overflow-wrap: anywhere; }
 .badge-meta { opacity: 0.8; }
 @media (max-width: 560px) { .tk-cols { grid-template-columns: 1fr; } }
+
+/* 벤더별 기본 모델(#3368) */
+.vm-box { margin: 12px 0; }
+.vm-box h3 { margin: 0 0 4px; font-size: 1em; }
+.vm-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 0; }
+.vm-name { min-width: 84px; }
+.vm-row select, .vm-row input { max-width: 100%; min-width: 0; }
+.vm-note { flex-basis: 100%; overflow-wrap: anywhere; }

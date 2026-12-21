@@ -235,6 +235,21 @@ export interface AgentConnection extends AgentStatus {
   skills: ParticipantSkill[];
   /** 최근 실행이 실제로 쓴 런타임·모델(어댑터 보고) */
   last_model: { runtime: string | null; model: string | null } | null;
+  /** 최근 실행으로 안 벤더(src/models.ts) — 모르면 null(벤더 기본값이 안 실린다) */
+  vendor: string | null;
+}
+
+/** 벤더별 기본 모델(마스터 #3368) */
+export interface VendorModel {
+  id: string;
+  name: string;
+  /** 우리가 관리하는 권장 모델 · 확인한 날 · 확인한 문서 */
+  recommended: string;
+  checked: string;
+  source: string;
+  /** null = 안 씀 · '@recommended' = 권장값을 따라감 · 그 밖은 모델 이름 */
+  setting: string | null;
+  effective: string | null;
 }
 
 export interface Message {

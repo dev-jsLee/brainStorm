@@ -8,6 +8,7 @@ import { hashPassphrase, newId, randomToken, sha256, verifyPassphrase } from './
 import {
   INPUT_MODES,
   type AgentConnection,
+  type VendorModel,
   type AuditActorKind,
   type AuditEntry,
   type AuditResult,
@@ -67,6 +68,7 @@ import { DEFAULT_LANG, dictionaries, languages, normLang, protocolWords, t as tr
 import type { FaceStore } from './modules/face/store.js';
 import type { MergeStore } from './modules/merge/store.js';
 import type { QuestionStore } from './questions/store.js';
+import { RECOMMENDED, VENDORS, vendorOf } from './models.js';
 import { TagStore } from './tagstore.js';
 import { parseHold, parseRequest, toHold, type RequestStore } from './modules/requests/store.js';
 import type { DelegationStore } from './modules/delegations/store.js';
@@ -542,12 +544,7 @@ export class Store {
     this.requireMaster(pr, 'agents.model');
     const p = this.getParticipant(agentId);
     if (!p || p.kind !== 'agent') throw new ApiError(404, 'not_found', 'agent not found');
-    let m: string | null = null;
-    if (value !== null && value !== undefined && value !== '') {
-      if (typeof value !== 'string') throw new ApiError(400, 'bad_model', 'model must be a string or null');
-      m = value.trim();
-      if (!/^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$/.test(m)) throw new ApiError(400, 'bad_model', 'model: letters, digits and . _ : / @ [ ] - (≤100)', undefined, { key: 'err.bad_model' });
-    }
+    const m = this.modelName(value);
     const before = this.agentModel(p.id);
     const key = `agent_model:${p.id}`;
     if (m) this.db.prepare('INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, m);
@@ -555,6 +552,58 @@ export class Store {
     if (before !== m)
       this.audit({ actor: this.actorOf(pr), action: 'agents.model', result: 'ok', target_type: 'participant', target_id: p.id, before: { model: before }, after: { model: m } });
     return { agent_id: p.id, model: m };
+  }
+
+  private modelName(value: unknown): string | null {
+    if (value === null || value === undefined || value === '') return null;
+    if (typeof value !== 'string') throw new ApiError(400, 'bad_model', 'model must be a string or null');
+    const m = value.trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$/.test(m)) throw new ApiError(400, 'bad_model', 'model: letters, digits and . _ : / @ [ ] - (≤100)', undefined, { key: 'err.bad_model' });
+    return m;
+  }
+
+  /** 벤더별 기본 모델(마스터 #3368 · src/models.ts) — setting 은 고른 값(null · '@recommended' · 이름), effective 는 실제로 실리는 이름 */
+  vendorModels(): VendorModel[] {
+    return VENDORS.map((v) => {
+      const r = this.db.prepare('SELECT value FROM meta WHERE key = ?').get(`vendor_model:${v.id}`) as Row | undefined;
+      const setting = (r?.value as string) ?? null;
+      return { id: v.id, name: v.name, recommended: v.model, checked: v.checked, source: v.source, setting, effective: setting === RECOMMENDED ? v.model : setting };
+    });
+  }
+
+  /** 벤더 기본 모델 바꾸기(마스터만) — null = 안 씀 · '@recommended' = 권장값을 따라감 · 그 밖은 모델 이름. 다음 claim 부터 */
+  setVendorModel(pr: Principal, vendor: string, value: unknown): VendorModel {
+    this.requireMaster(pr, 'settings.vendor_model');
+    const cur = this.vendorModels().find((v) => v.id === vendor);
+    if (!cur) throw new ApiError(404, 'not_found', 'unknown vendor');
+    const m = value === RECOMMENDED ? RECOMMENDED : this.modelName(value);
+    const key = `vendor_model:${vendor}`;
+    if (m) this.db.prepare('INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, m);
+    else this.db.prepare('DELETE FROM meta WHERE key = ?').run(key);
+    if (cur.setting !== m)
+      this.audit({ actor: this.actorOf(pr), action: 'settings.vendor_model', result: 'ok', before: { vendor, model: cur.setting }, after: { vendor, model: m } });
+    return this.vendorModels().find((v) => v.id === vendor)!;
+  }
+
+  /** 최근 실행이 보고한 런타임·모델 */
+  private lastModel(agentId: string): { runtime: string | null; model: string | null } | null {
+    const r = this.db
+      .prepare('SELECT s.runtime, s.actual_model FROM runs r JOIN agent_sessions s ON s.id = r.session_id WHERE r.agent_id = ? AND s.actual_model IS NOT NULL ORDER BY r.created_at DESC LIMIT 1')
+      .get(agentId) as Row | undefined;
+    return r ? { runtime: (r.runtime as string) ?? null, model: (r.actual_model as string) ?? null } : null;
+  }
+
+  private agentVendor(agentId: string): string | null {
+    const l = this.lastModel(agentId);
+    return vendorOf(l?.runtime, l?.model);
+  }
+
+  /** claim 에 실을 모델: 에이전트별 → 벤더 기본값 → null(어댑터 설정). 한 번도 안 돈 에이전트는 벤더를 몰라 첫 호출은 어댑터 설정이다 */
+  claimModel(agentId: string): string | null {
+    const own = this.agentModel(agentId);
+    if (own) return own;
+    const v = this.agentVendor(agentId);
+    return v ? (this.vendorModels().find((x) => x.id === v)?.effective ?? null) : null;
   }
 
   audit(e: AuditInput): { id: number; corr_id: string; grouped: boolean } {
@@ -1004,7 +1053,7 @@ export class Store {
    * 서버가 아는 신호만: 자격 증명(라벨·발급·만료·폐기·마지막 사용) · 마지막 접속 · 서버가 거절한 마지막 연결(감사 기록) · 방 멤버 · 실행.
    * 토큰 값·해시는 내지 않는다. 어댑터 프로세스의 «진행률»은 서버가 모르므로 없다.
    */
-  listConnections(pr: Principal): { agents: AgentConnection[]; now: number } {
+  listConnections(pr: Principal): { agents: AgentConnection[]; vendor_models: VendorModel[]; now: number } {
     this.requireMaster(pr, 'connections.view');
     const t = now();
     const base = this.listAgents(pr);
@@ -1018,9 +1067,6 @@ export class Store {
         .prepare("SELECT SUM(state IN ('queued','running')) AS active, MAX(created_at) AS last_at FROM runs WHERE agent_id = ?")
         .get(a.id) as Row;
       const lastRun = this.db.prepare('SELECT state FROM runs WHERE agent_id = ? ORDER BY created_at DESC LIMIT 1').get(a.id) as Row | undefined;
-      const lastModel = this.db
-        .prepare('SELECT s.runtime, s.actual_model FROM runs r JOIN agent_sessions s ON s.id = r.session_id WHERE r.agent_id = ? AND s.actual_model IS NOT NULL ORDER BY r.created_at DESC LIMIT 1')
-        .get(a.id) as Row | undefined;
       const threads = (this.db.prepare('SELECT COUNT(*) AS n FROM thread_members WHERE participant_id = ? AND can_read = 1').get(a.id) as Row).n as number;
       return {
         ...a,
@@ -1036,10 +1082,11 @@ export class Store {
         // 자기소개(마이그레이션 24) — 관리 화면 편집 칸
         description: this.getParticipant(a.id)?.description ?? null,
         skills: this.getParticipant(a.id)?.skills ?? [],
-        last_model: lastModel ? { runtime: (lastModel.runtime as string) ?? null, model: (lastModel.actual_model as string) ?? null } : null,
+        last_model: this.lastModel(a.id),
+        vendor: this.agentVendor(a.id),
       };
     });
-    return { agents, now: t };
+    return { agents, vendor_models: this.vendorModels(), now: t };
   }
 
   listTokens() {
@@ -2381,8 +2428,8 @@ export class Store {
             : null,
           /** 규약·안내 언어(마스터 #823) — 어댑터가 프롬프트를 이 언어로 싣는다 */
           lang: this.lang(),
-          /** 마스터가 정한 이 에이전트의 모델(2026-11-04) — 없으면 null = 어댑터 기본값. 어댑터가 env 보다 먼저 쓴다 */
-          model: this.agentModel(me),
+          /** 마스터가 정한 이 에이전트의 모델(2026-11-04) · 없으면 벤더 기본값(#3368) — 둘 다 없으면 null = 어댑터 기본값. 어댑터가 env 보다 먼저 쓴다 */
+          model: this.claimModel(me),
           /** 질문함(모듈 questions): 이 방에 내가 올린 열린 질문 — 어댑터가 프롬프트 끝에 붙인다 · 꺼지면 null */
           open_questions: this.questions?.openForClaim(d.thread_id, me) ?? null,
         };

@@ -640,6 +640,17 @@ ok(agCard('alpha').querySelector('.pill').textContent === '연결됨' && agCard(
 ok(agCard('alpha').textContent.includes('test') && agCard('alpha').querySelector('.badge.cr-active')?.textContent === '유효', '자격 증명 줄: 라벨·상태 «유효»');
 ok($('agents-page').textContent.includes('토큰 발급은 이 화면에 없습니다') && !$$('#agents-page button').some((b) => b.textContent.includes('발급')), '발급 버튼 없음 — CT 안 CLI 안내(마스터 결정 2)');
 ok(!$('agents-page').textContent.includes(ctx.tokens.alpha.token) && !$('agents-page').textContent.includes(ctx.tokens.beta.token), '연결 화면에 토큰 값 없음');
+// 벤더별 기본 모델(#3368): 줄 셋 · «권장»을 골라 저장 → 서버 값 · 다시 그린 뒤에도 권장
+{
+  const row = () => $('ag-vendors').querySelector('[data-vendor="openai"]');
+  ok($$('#ag-vendors .vm-row').length === 3 && row().querySelector('select').value === '' && row().querySelector('.vm-input').hidden && row().textContent.includes('권장'), '벤더 기본 모델: 줄 셋 · 처음은 쓰지 않음 · «권장» 표시');
+  const old = row();
+  old.querySelector('select').value = '@recommended';
+  old.querySelector('button').click();
+  await until(() => row() && row() !== old && row().querySelector('select').value === '@recommended', 4000, 'vendor model saved');
+  const vm = (await (await fetch(base + '/api/connections', { headers: { Cookie: ctx.cookie } })).json()).vendor_models.find((v) => v.id === 'openai');
+  ok(vm.setting === '@recommended' && vm.effective === vm.recommended, '벤더 기본 모델: 권장 저장 → 서버 값');
+}
 // 모델 칸(2026-11-04): 비어 있으면 «어댑터 기본값» · 입력 + 저장 → 서버에 저장 · 카드 다시 그림
 {
   const inp = agCard('alpha').querySelector('.ag-model-input');

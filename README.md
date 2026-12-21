@@ -107,6 +107,12 @@ npm run test:ui   # UI 스모크: jsdom 으로 public/*.js 를 실제 서버에 
 
 HTTPS·외부 접속은 앞단(Tailscale serve·리버스 프록시·인증 앞단)으로 붙인다 — 고르는 법과 순서는 `docs/EXTERNAL-ACCESS.md`.
 
+### 벤더별 기본 모델
+
+관리 화면 «에이전트 연결» → «벤더별 기본 모델»에서 Anthropic · OpenAI · Google 마다 고른다: 쓰지 않음(처음 값) · **권장**(brainStorm 이 관리하는 값 — 새 판에서 바뀌면 따라간다) · 직접 입력. 모델을 따로 정하지 않은 에이전트에 다음 호출부터 실리고, 어댑터의 env(`CLAUDE_MODEL` 등)보다 먼저다. 권장값 표는 `src/models.ts`.
+
+벤더는 최근 실행으로 안다 — 한 번도 안 돈 에이전트의 첫 호출, 로컬 모델, openclaw · herdr · a2a 에는 실리지 않는다.
+
 ### 마스터 로그인 · 관리 CLI
 
 ```bash

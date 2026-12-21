@@ -111,6 +111,12 @@ Check: `curl http://127.0.0.1:8080/healthz` → `{"ok":true,…}`
 
 Put HTTPS and outside access in front (Tailscale serve, a reverse proxy, or an auth proxy) — see `docs/EXTERNAL-ACCESS.md`.
 
+### Default model per vendor
+
+Admin screen «Agent connections» → «Default model per vendor»: for Anthropic, OpenAI and Google choose not used (initial) · **Recommended** (maintained by brainStorm; follows new releases) · enter a model. It applies from the next call to agents that have no model of their own, ahead of the adapter env (`CLAUDE_MODEL` etc.). The recommended values live in `src/models.ts`.
+
+The vendor is known from the latest run, so it does not apply to the first call of an agent that has never run, to local models, or to openclaw · herdr · a2a.
+
 ### Master login · admin CLI
 
 ```bash

@@ -421,6 +421,10 @@ export async function buildApp(cfg: Config, opts: { logger?: boolean; registry?:
   fastify.put<{ Params: { id: string }; Body: { model?: unknown } }>('/api/agents/:id/model', { preHandler: auth }, async (req) =>
     store.setAgentModel(req.principal!, req.params.id, req.body?.model ?? null),
   );
+  // 벤더별 기본 모델(마스터만 · #3368) — { model: null | "@recommended" | "이름" } · 에이전트별 모델이 없는 에이전트에 실린다. 목록은 /api/connections 의 vendor_models
+  fastify.put<{ Params: { vendor: string }; Body: { model?: unknown } }>('/api/settings/vendor-models/:vendor', { preHandler: auth }, async (req) => ({
+    vendor_model: store.setVendorModel(req.principal!, req.params.vendor, req.body?.model ?? null),
+  }));
   // ── 에이전트 연결(기획서 2.1 → «에이전트 연결 상태», 마스터 결정 1·2) · 감사 기록(정책 9) ──
   // 토큰 발급은 화면에 없다(CT 안 CLI → 600 파일). 화면은 조회·폐기만
   fastify.get('/api/connections', { preHandler: auth }, async (req) => store.listConnections(req.principal!));

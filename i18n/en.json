@@ -1570,5 +1570,18 @@
   "app.tk_pick": "Pick tags to switch.",
   "app.tk_done": "Switched {n} to {kind}",
   "app.tk_fail": "Failed: {list}",
-  "app.tk_close": "Close"
+  "app.tk_close": "Close",
+  "admin.action.settings.vendor_model": "Vendor default model changed",
+  "admin.vm_for": "{name} default model",
+  "admin.vm_off": "Not used — follow the adapter setting",
+  "admin.vm_recommended": "Recommended — {model}",
+  "admin.vm_custom": "Enter a model",
+  "admin.vm_custom_for": "{name} default model name",
+  "admin.vm_set": "{name} default model set to {model} — from the next call",
+  "admin.vm_cleared": "{name} default model not used — adapter setting applies",
+  "admin.vm_checked": "Recommended {model} (checked {date})",
+  "admin.vm_follow": "Agents using this value: {names}",
+  "admin.vm_follow_none": "No agents use this value",
+  "html.agents.vendorModels": "Default model per vendor",
+  "html.agents.vendorModelsNote": "Used by agents that have no model of their own on the cards below. «Recommended» is maintained by brainStorm and changes with new releases. The chosen value takes precedence over the adapter setting (env) and applies from the next call. Your account or CLI version may reject the recommended model — then enter another model or upgrade the CLI."
 }

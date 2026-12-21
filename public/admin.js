@@ -47,6 +47,7 @@ const AUDIT_ACTION = {
   'connections.view': t('admin.action.connections.view'),
   'agents.view': t('admin.action.agents.view'),
   'agents.model': t('admin.action.agents.model'),
+  'settings.vendor_model': t('admin.action.settings.vendor_model'),
   'participant.card': t('admin.action.participant.card'),
   'attachment.add': t('admin.action.attachment.add'),
   'attachment.read': t('admin.action.attachment.read'),
@@ -470,6 +471,7 @@ const agHideRevoked = () => store(AG_HIDE_KEY) !== '0';
 function renderConnections() {
   const r = S.conn;
   if (!r) return;
+  renderVendorModels(r);
   if (!r.agents.length) return $('ag-list').replaceChildren(el('p', { class: 'muted' }, t('admin.no_agents')));
   const hide = agHideRevoked();
   $('ag-hide-revoked').checked = hide;
@@ -635,6 +637,53 @@ function modelField(a) {
     el('button', { type: 'button', class: 'small-btn', onclick: save }, t('admin.model_save')),
     el('div', { class: 'faint small' }, actual),
     unsupported ? el('div', { class: 'alertish small' }, t('admin.model_unsupported', { runtime: rt })) : null,
+  );
+}
+/** 벤더별 기본 모델(#3368) — 안 씀 · 권장값을 따라감 · 직접 입력. 에이전트별 모델이 비어 있는 에이전트에 실린다 */
+function renderVendorModels(r) {
+  const box = $('ag-vendors');
+  if (!box || box.contains(document.activeElement)) return; // 고르는 중이면 다시 그리지 않는다
+  box.replaceChildren(...(r.vendor_models ?? []).map((v) => vendorRow(v, r.agents)));
+}
+function vendorRow(v, agents) {
+  const mode = v.setting === null ? '' : v.setting === '@recommended' ? '@recommended' : 'custom';
+  const sel = el(
+    'select',
+    { class: 'vm-mode', 'aria-label': t('admin.vm_for', { name: v.name }) },
+    el('option', { value: '', selected: mode === '' }, t('admin.vm_off')),
+    el('option', { value: '@recommended', selected: mode === '@recommended' }, t('admin.vm_recommended', { model: v.recommended })),
+    el('option', { value: 'custom', selected: mode === 'custom' }, t('admin.vm_custom')),
+  );
+  const input = el('input', { type: 'text', class: 'vm-input', value: mode === 'custom' ? v.setting : '', placeholder: v.recommended, maxlength: '100', size: '20', 'aria-label': t('admin.vm_custom_for', { name: v.name }), hidden: mode !== 'custom' });
+  sel.addEventListener('change', () => {
+    input.hidden = sel.value !== 'custom';
+    if (!input.hidden) input.focus();
+  });
+  const save = async () => {
+    const model = sel.value === 'custom' ? input.value.trim() : sel.value;
+    if (sel.value === 'custom' && !model) return input.focus();
+    try {
+      const { vendor_model: n } = await api('PUT', `/api/settings/vendor-models/${encodeURIComponent(v.id)}`, { model: model || null });
+      announce(n.effective ? t('admin.vm_set', { name: v.name, model: n.effective }) : t('admin.vm_cleared', { name: v.name }));
+    } catch (e) {
+      await notify(t('admin.model_failed'), e.message);
+    }
+    document.activeElement?.blur?.();
+    await loadConnections();
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') save();
+  });
+  const live = agents.filter((a) => a.vendor === v.id && a.state !== 'revoked');
+  const follow = live.filter((a) => !a.model).map((a) => a.name);
+  return el(
+    'div',
+    { class: 'vm-row', 'data-vendor': v.id },
+    el('b', { class: 'vm-name' }, v.name),
+    sel,
+    input,
+    el('button', { type: 'button', class: 'small-btn', onclick: save }, t('admin.model_save')),
+    el('div', { class: 'faint small vm-note' }, `${t('admin.vm_checked', { model: v.recommended, date: v.checked })} · ${follow.length ? t('admin.vm_follow', { names: follow.join(', ') }) : t('admin.vm_follow_none')}`),
   );
 }
 async function revokeAsk(a, c) {
