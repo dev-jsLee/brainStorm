@@ -1581,6 +1581,11 @@
   "admin.vm_cleared": "{name} default model not used — adapter setting applies",
   "admin.vm_checked": "Recommended {model} (checked {date})",
   "admin.vm_follow": "Agents using this value: {names}",
+  "admin.next_model": "Next call: {model}",
+  "admin.next_adapter": "Next call: adapter setting",
+  "admin.next_too_old": "Next call: adapter setting — the CLI is too old for the recommended models",
+  "admin.next_no_version": "Next call: adapter setting — CLI version unknown, recommended model not sent (update the adapter)",
+  "admin.vm_older": "{cli} {min} up to (not including) {below}: {model}",
   "admin.vm_follow_none": "No agents use this value",
   "html.agents.vendorModels": "Default model per vendor",
   "html.agents.vendorModelsNote": "Used by agents that have no model of their own on the cards below. «Recommended» is maintained by brainStorm and changes with new releases. The chosen value takes precedence over the adapter setting (env) and applies from the next call. Your account or CLI version may reject the recommended model — then enter another model or upgrade the CLI."

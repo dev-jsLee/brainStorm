@@ -68,7 +68,7 @@ import { DEFAULT_LANG, dictionaries, languages, normLang, protocolWords, t as tr
 import type { FaceStore } from './modules/face/store.js';
 import type { MergeStore } from './modules/merge/store.js';
 import type { QuestionStore } from './questions/store.js';
-import { RECOMMENDED, VENDORS, vendorOf } from './models.js';
+import { RECOMMENDED, VENDORS, recommendedFor, vendorOf } from './models.js';
 import { TagStore } from './tagstore.js';
 import { parseHold, parseRequest, toHold, type RequestStore } from './modules/requests/store.js';
 import type { DelegationStore } from './modules/delegations/store.js';
@@ -567,7 +567,7 @@ export class Store {
     return VENDORS.map((v) => {
       const r = this.db.prepare('SELECT value FROM meta WHERE key = ?').get(`vendor_model:${v.id}`) as Row | undefined;
       const setting = (r?.value as string) ?? null;
-      return { id: v.id, name: v.name, recommended: v.model, checked: v.checked, source: v.source, setting, effective: setting === RECOMMENDED ? v.model : setting };
+      return { id: v.id, name: v.name, recommended: v.model, checked: v.checked, source: v.source, cli: v.cli ?? null, setting, effective: setting === RECOMMENDED ? v.model : setting };
     });
   }
 
@@ -593,17 +593,38 @@ export class Store {
     return r ? { runtime: (r.runtime as string) ?? null, model: (r.actual_model as string) ?? null } : null;
   }
 
-  private agentVendor(agentId: string): string | null {
-    const l = this.lastModel(agentId);
-    return vendorOf(l?.runtime, l?.model);
+  /** 어댑터가 마지막 claim 에 알린 런타임·CLI 버전(마스터 #3418) — meta 'agent_cli:<id>' · 안 알리는 어댑터면 null */
+  private agentCli(agentId: string): { runtime: string; version: string | null } | null {
+    const r = this.db.prepare('SELECT value FROM meta WHERE key = ?').get(`agent_cli:${agentId}`) as Row | undefined;
+    return r ? JSON.parse(r.value as string) : null;
   }
 
-  /** claim 에 실을 모델: 에이전트별 → 벤더 기본값 → null(어댑터 설정). 한 번도 안 돈 에이전트는 벤더를 몰라 첫 호출은 어댑터 설정이다 */
+  /** claim 마다 불린다(몇 초 간격) — 달라졌을 때만 쓴다. 안 알리는 옛 어댑터로 되돌아가면 지운다 */
+  private noteAgentCli(agentId: string, runtime: unknown, version: unknown): void {
+    const key = `agent_cli:${agentId}`;
+    const rt = typeof runtime === 'string' && /^[a-z0-9-]{1,40}$/.test(runtime) ? runtime : null;
+    const ver = typeof version === 'string' && /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]{1,40})?$/.test(version) ? version : null;
+    const next = rt ? JSON.stringify({ runtime: rt, version: ver }) : null;
+    const cur = ((this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as Row | undefined)?.value as string) ?? null;
+    if (cur === next) return;
+    if (next) this.db.prepare('INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, next);
+    else this.db.prepare('DELETE FROM meta WHERE key = ?').run(key);
+  }
+
+  private agentVendor(agentId: string): string | null {
+    const l = this.lastModel(agentId);
+    return vendorOf(this.agentCli(agentId)?.runtime ?? l?.runtime, l?.model);
+  }
+
+  /** claim 에 실을 모델: 에이전트별 → 벤더 기본값 → null(어댑터 설정). 권장이면 CLI 버전에 맞는 줄(#3418). 벤더를 모르면(한 번도 안 돌았고 런타임도 안 알림) 어댑터 설정이다 */
   claimModel(agentId: string): string | null {
     const own = this.agentModel(agentId);
     if (own) return own;
     const v = this.agentVendor(agentId);
-    return v ? (this.vendorModels().find((x) => x.id === v)?.effective ?? null) : null;
+    const vm = v ? this.vendorModels().find((x) => x.id === v) : undefined;
+    if (!vm || vm.setting !== RECOMMENDED) return vm?.effective ?? null;
+    const cli = this.agentCli(agentId);
+    return recommendedFor(VENDORS.find((x) => x.id === v)!, cli?.runtime ?? this.lastModel(agentId)?.runtime, cli?.version);
   }
 
   audit(e: AuditInput): { id: number; corr_id: string; grouped: boolean } {
@@ -1084,6 +1105,8 @@ export class Store {
         skills: this.getParticipant(a.id)?.skills ?? [],
         last_model: this.lastModel(a.id),
         vendor: this.agentVendor(a.id),
+        cli: this.agentCli(a.id),
+        next_model: this.claimModel(a.id),
       };
     });
     return { agents, vendor_models: this.vendorModels(), now: t };
@@ -2274,9 +2297,10 @@ export class Store {
     return rows.reverse().map(toMessage);
   }
 
-  claim(pr: Principal, input: { worker?: unknown } = {}) {
+  claim(pr: Principal, input: { worker?: unknown; runtime?: unknown; runtime_version?: unknown } = {}) {
     this.requireAdapter(pr, 'adapter.claim');
     const me = pr.participant.id;
+    this.noteAgentCli(me, input.runtime, input.runtime_version);
     const worker = typeof input.worker === 'string' ? input.worker.slice(0, 100) : 'unnamed';
     this.sweep();
     const t = now();

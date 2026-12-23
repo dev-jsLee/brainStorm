@@ -237,6 +237,10 @@ export interface AgentConnection extends AgentStatus {
   last_model: { runtime: string | null; model: string | null } | null;
   /** 최근 실행으로 안 벤더(src/models.ts) — 모르면 null(벤더 기본값이 안 실린다) */
   vendor: string | null;
+  /** 어댑터가 claim 에 알린 런타임·CLI 버전(#3418) — 안 알리는 어댑터면 null */
+  cli: { runtime: string; version: string | null } | null;
+  /** 다음 claim 에 실릴 모델 — null = 어댑터 설정대로 */
+  next_model: string | null;
 }
 
 /** 벤더별 기본 모델(마스터 #3368) */
@@ -247,6 +251,8 @@ export interface VendorModel {
   recommended: string;
   checked: string;
   source: string;
+  /** CLI 버전별 권장(높은 버전부터) — 없으면 버전을 안 가린다 */
+  cli: { runtime: string; name: string; models: readonly { min: string; model: string }[] } | null;
   /** null = 안 씀 · '@recommended' = 권장값을 따라감 · 그 밖은 모델 이름 */
   setting: string | null;
   effective: string | null;

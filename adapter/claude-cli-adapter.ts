@@ -35,6 +35,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeClaudeRunner, sessionUuid, type GuardOptions } from './claude-cli/runner.js';
 import { redact } from './openclaw-channel/src/mapping.js';
+import { cliVersionReader } from './cli-version.js';
 import { BrainstormWorker } from './openclaw-channel/src/worker.js';
 
 const ts = () => new Date().toISOString();
@@ -111,6 +112,7 @@ async function main(): Promise<number> {
     worker: env.BRAINSTORM_WORKER || os.hostname(),
     ocAgentId: 'claude',
     runtime: 'claude-cli',
+    runtimeVersion: cliVersionReader(env.CLAUDE_BIN || 'claude'),
     describeModel: (meta) => ({ runtime: 'claude-cli', model: meta?.model ?? null }),
     configVersion: `claude-cli:${env.CLAUDE_MODEL || 'default'}:${extraArgs.join(' ').slice(0, 80)}:ap${sessionUuid(typeof append === 'function' ? append() : append).slice(0, 8)}${env.CLAUDE_BRAINSTORM_MCP === '0' ? '' : ':mcp'}${guard ? ':guard' : ''}`.slice(0, 200),
     runTurn: runner,

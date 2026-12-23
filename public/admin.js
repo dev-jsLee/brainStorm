@@ -471,6 +471,7 @@ const agHideRevoked = () => store(AG_HIDE_KEY) !== '0';
 function renderConnections() {
   const r = S.conn;
   if (!r) return;
+  S.vendorModels = r.vendor_models ?? [];
   renderVendorModels(r);
   if (!r.agents.length) return $('ag-list').replaceChildren(el('p', { class: 'muted' }, t('admin.no_agents')));
   const hide = agHideRevoked();
@@ -636,14 +637,28 @@ function modelField(a) {
     ' ',
     el('button', { type: 'button', class: 'small-btn', onclick: save }, t('admin.model_save')),
     el('div', { class: 'faint small' }, actual),
+    el('div', { class: 'faint small ag-next' }, nextModel(a)),
     unsupported ? el('div', { class: 'alertish small' }, t('admin.model_unsupported', { runtime: rt })) : null,
   );
+}
+/** 다음 호출에 실릴 모델과 까닭(#3418) — 같은 «권장»이라도 CLI 버전에 따라 다르다 */
+function nextModel(a) {
+  const cli = a.cli ? `${a.cli.runtime} ${a.cli.version ?? '?'}` : null;
+  const vm = !a.model && (S.vendorModels ?? []).find((v) => v.id === a.vendor);
+  const held = !a.next_model && vm && vm.setting === '@recommended'; // 권장을 골랐는데 안 실림 — 버전을 모르거나 너무 낮다
+  const line = a.next_model ? t('admin.next_model', { model: a.next_model }) : held ? (a.cli?.version ? t('admin.next_too_old') : t('admin.next_no_version')) : t('admin.next_adapter');
+  return cli ? `${line} · ${cli}` : line;
 }
 /** 벤더별 기본 모델(#3368) — 안 씀 · 권장값을 따라감 · 직접 입력. 에이전트별 모델이 비어 있는 에이전트에 실린다 */
 function renderVendorModels(r) {
   const box = $('ag-vendors');
   if (!box || box.contains(document.activeElement)) return; // 고르는 중이면 다시 그리지 않는다
   box.replaceChildren(...(r.vendor_models ?? []).map((v) => vendorRow(v, r.agents)));
+}
+/** 옛 CLI 용 권장 줄 — «Codex CLI 0.162.0 이상 0.166.0 미만은 …» */
+function older(v) {
+  const m = v.cli?.models ?? [];
+  return m.slice(1).map((x, i) => ` · ${t('admin.vm_older', { cli: v.cli.name, min: x.min, below: m[i].min, model: x.model })}`).join('');
 }
 function vendorRow(v, agents) {
   const mode = v.setting === null ? '' : v.setting === '@recommended' ? '@recommended' : 'custom';
@@ -683,7 +698,7 @@ function vendorRow(v, agents) {
     sel,
     input,
     el('button', { type: 'button', class: 'small-btn', onclick: save }, t('admin.model_save')),
-    el('div', { class: 'faint small vm-note' }, `${t('admin.vm_checked', { model: v.recommended, date: v.checked })} · ${follow.length ? t('admin.vm_follow', { names: follow.join(', ') }) : t('admin.vm_follow_none')}`),
+    el('div', { class: 'faint small vm-note' }, `${t('admin.vm_checked', { model: v.recommended, date: v.checked })}${older(v)} · ${follow.length ? t('admin.vm_follow', { names: follow.join(', ') }) : t('admin.vm_follow_none')}`),
   );
 }
 async function revokeAsk(a, c) {

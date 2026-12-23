@@ -111,6 +111,17 @@ describe('OpenClaw 채널: 작업자 (가짜 턴)', () => {
     });
   }
 
+  test('claim 에 런타임·CLI 버전을 싣는다(runtimeVersion 을 준 실행기만 · 읽기가 실패해도 claim 은 간다)', async () => {
+    const cli = async () => (await ctx.master('GET', '/api/connections')).json.agents.find((a: any) => a.id === 'alpha').cli;
+    const go = (extra: object) => worker(async () => ({ text: '' }), extra).handleOne();
+    await go({ runtime: 'codex-cli', runtimeVersion: async () => '0.162.0' });
+    assert.deepEqual(await cli(), { runtime: 'codex-cli', version: '0.162.0' });
+    await go({ runtime: 'codex-cli', runtimeVersion: async () => { throw new Error('x'); } });
+    assert.deepEqual(await cli(), { runtime: 'codex-cli', version: null });
+    await go({});
+    assert.equal(await cli(), null);
+  });
+
   test('두 스레드 → 두 세션 키, 답은 도장 없이 proposal 로, 실제 모델이 세션에 남는다', async () => {
     const seen: TurnRequest[] = [];
     const w = worker(async (req) => {

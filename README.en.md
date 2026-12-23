@@ -115,7 +115,9 @@ Put HTTPS and outside access in front (Tailscale serve, a reverse proxy, or an a
 
 Admin screen «Agent connections» → «Default model per vendor»: for Anthropic, OpenAI and Google choose not used (initial) · **Recommended** (maintained by brainStorm; follows new releases) · enter a model. It applies from the next call to agents that have no model of their own, ahead of the adapter env (`CLAUDE_MODEL` etc.). The recommended values live in `src/models.ts`.
 
-The vendor is known from the latest run, so it does not apply to the first call of an agent that has never run, to local models, or to openclaw · herdr · a2a.
+An outdated Codex CLI rejects newer models, so «Recommended» depends on the CLI version: 0.166.0 and later `gpt-6.2-sol` · 0.162.0 up to (not including) 0.166.0 `gpt-6.1-sol` · older or unknown: nothing is sent (adapter setting). The adapter reports the version (v0.75.0 and later; upgrading only the CLI is picked up within 5 minutes). A model you enter yourself ignores the version. «Next call» on each agent card shows the model that will actually be sent.
+
+The vendor is known from the runtime the adapter reports or from the latest run, so it does not apply to the first call of an agent with neither, to local models, or to openclaw · herdr · a2a.
 
 ### Master login · admin CLI
 

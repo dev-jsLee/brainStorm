@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
+import { selectTagTexts } from '../adapter/openclaw-channel/src/mapping.js';
 import { aliasesOf, extractTags, resolveRefs } from '../adapter/claude-cli/refs.js';
 
 function vault() {
@@ -18,6 +19,17 @@ function vault() {
 }
 
 describe('명시적 참조', () => {
+  test('태그를 읽을 글: 내 마지막 글 뒤의 지시만 · 다른 에이전트 글은 빼고 · 원인 글이 지시가 아니면 안 읽는다', () => {
+    const m = (seq: number, author_id: string, source_kind: string, body: string) => ({ seq, author_id, source_kind, body }) as any;
+    const old = m(1, 'master', 'instruction', '#옛것');
+    const mine = m(2, 'alpha', 'proposal', '#내글');
+    const a = m(3, 'master', 'instruction', '#하나');
+    const other = m(4, 'beta', 'proposal', '#남의글');
+    const b = m(5, 'master', 'instruction', '#둘');
+    assert.deepEqual(selectTagTexts([old, mine, a, other, b], b, 'alpha'), ['#하나', '#둘']);
+    assert.deepEqual(selectTagTexts([old, mine, other], other, 'alpha'), []);
+  });
+
   test('태그 뽑기: 글 번호·한 글자·URL 조각·제목은 아니다 · 끝 마침표는 뗀다', () => {
     assert.deepEqual(extractTags('#서버 상태 봐 #gpu.example.com. #486 #a http://x/page#frag &#123; ## 제목 #서버'), ['서버', 'gpu.example.com']);
     assert.deepEqual(extractTags('(#마스터-몫) «#C서버»'), ['마스터-몫', 'C서버']);

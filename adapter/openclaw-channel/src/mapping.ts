@@ -50,6 +50,15 @@ export function selectNewContext(context: Message[], session: Pick<ClaimSession,
   return context.filter((m) => m.seq > from && m.seq <= end).sort((a, b) => a.seq - b.seq);
 }
 
+/**
+ * 태그를 읽을 글 — 마스터의 새 지시만: 내 마지막 글 뒤의 `instruction`(원인 글은 자리와 상관없이 지시면 든다).
+ * 옛 글을 통째로 다시 받는 새 세션·새 세대에서, 답이 끝난 글에 예시로 적힌 태그가 되살아나 노트를 끌어오지 않게(마스터 #3372)
+ */
+export function selectTagTexts(newMessages: Message[], trigger: Message, selfId: string): string[] {
+  const own = Math.max(0, ...newMessages.filter((m) => m.author_id === selfId && m.seq < trigger.seq).map((m) => m.seq));
+  return newMessages.filter((m) => m.source_kind === 'instruction' && (m.seq === trigger.seq || m.seq > own)).map((m) => m.body ?? '');
+}
+
 import { t } from '../../../src/i18n.js';
 import {
   FACE_RULE,

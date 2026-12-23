@@ -12,7 +12,7 @@
 //   - 토큰·본문은 로그에 남기지 않는다(식별자만).
 import type { AttachmentInfo, ClaimCarry, ClaimFace, ClaimForward, ClaimHoldNotice, ClaimPulled, ClaimQuestion, ClaimSession, Message, Participant, Run } from '../../../src/protocol.js';
 import { t } from '../../../src/i18n.js';
-import { buildPrompt, describeActualModel, turnRules, redact, selectNewContext, sessionKeyFor, stripAnswerStamp } from './mapping.js';
+import { buildPrompt, describeActualModel, turnRules, redact, selectNewContext, selectTagTexts, sessionKeyFor, stripAnswerStamp } from './mapping.js';
 
 export interface TurnRequest {
   sessionKey: string;
@@ -32,6 +32,8 @@ export interface TurnRequest {
   onProgress?: (note: string) => void;
   /** 이번 턴에 넘기는 글의 본문(제목 포함) — 실행기가 태그 등을 읽을 때 쓴다(프롬프트 틀 글은 빠진다) */
   texts?: string[];
+  /** 태그를 읽을 글 — 마스터의 새 지시만(selectTagTexts). 비어 있으면 읽을 태그가 없다 */
+  tagTexts?: string[];
   /** 규약·안내 언어(claim.lang · 마스터 #823) — 실행기가 덧붙이는 안내도 이 언어로 */
   lang?: string;
   /** 마스터가 brainStorm 에서 정한 모델(claim.model · 2026-11-04) — 있으면 실행기 설정(env)보다 먼저. 없으면 실행기 기본값 */
@@ -79,6 +81,8 @@ export interface WorkerOptions {
   runtime?: string;
   /** 실행 메타 → 실제 런타임·모델 문자열(기본 describeActualModel — OpenClaw 메타 해석) */
   describeModel?: (meta: TurnResult['meta']) => { runtime: string | null; model: string | null };
+  /** 실행기 CLI 의 지금 버전 — 주면 claim 에 런타임과 함께 싣는다(서버가 버전에 맞는 권장 모델을 고름 · 마스터 #3418) */
+  runtimeVersion?: () => Promise<string | null>;
   log: Logger;
   pollMs?: number;
   /** 동시에 도는 턴 수(칸). 기본 1 — 칸마다 따로 claim 한다 */
@@ -297,7 +301,10 @@ export class BrainstormWorker {
 
   async handleOne(stop?: AbortSignal): Promise<HandleOutcome> {
     if (this.o.canClaim && !(await this.o.canClaim())) return 'idle';
-    const c = await this.client.call<{ claim: Claim | null }>('POST', '/api/adapter/claim', { worker: this.o.worker });
+    const c = await this.client.call<{ claim: Claim | null }>('POST', '/api/adapter/claim', {
+      worker: this.o.worker,
+      ...(this.o.runtimeVersion ? { runtime: this.rt, runtime_version: await this.o.runtimeVersion().catch(() => null) } : {}),
+    });
     const claim = c.claim;
     if (!claim) return 'idle';
     const runId = claim.run.id;
@@ -407,6 +414,7 @@ export class BrainstormWorker {
           threadTitle: claim.thread.title,
           threadId: claim.thread.id,
           texts: [claim.thread.title, ...newMessages.map((m) => m.body ?? '')],
+          tagTexts: selectTagTexts(newMessages, claim.trigger, me.id),
           attachments: newMessages.flatMap((m) => (m.attachments ?? []).map((a) => ({ ...a, seq: m.seq }))),
           fetchAttachment: (id, signal) => this.client.download(id, signal),
           lang: claim.lang,

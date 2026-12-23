@@ -24,6 +24,7 @@ import path from 'node:path';
 import { makeCodexRunner } from './codex-cli/runner.js';
 import { sessionUuid } from './claude-cli/runner.js';
 import { redact } from './openclaw-channel/src/mapping.js';
+import { cliVersionReader } from './cli-version.js';
 import { BrainstormWorker } from './openclaw-channel/src/worker.js';
 
 const ts = () => new Date().toISOString();
@@ -95,6 +96,7 @@ async function main(): Promise<number> {
     worker: env.BRAINSTORM_WORKER || os.hostname(),
     ocAgentId: 'codex',
     runtime: 'codex-cli',
+    runtimeVersion: cliVersionReader(env.CODEX_BIN || 'codex'),
     describeModel: (meta) => ({ runtime: 'codex-cli', model: meta?.model ?? shownModel ?? null }),
     configVersion: `codex-cli:${shownModel || 'default'}:${globalArgs.join(' ').slice(0, 80)}:pr${sessionUuid(typeof preamble === 'function' ? preamble() : preamble).slice(0, 8)}${env.CODEX_BRAINSTORM_MCP === '0' ? '' : ':mcp'}`.slice(0, 200),
     runTurn: runner,

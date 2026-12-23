@@ -232,7 +232,7 @@ export function makeClaudeRunner(o: ClaudeRunnerOptions): RunTurn {
     const resume = fs.existsSync(sessionFile(o.configDir, o.cwd, uuid));
     // 실은 판은 턴이 끝난 뒤에만 «실었음»으로 적는다 — 실패한 턴은 세션에 안 남았을 수 있다. 새 세션이면 처음부터
     const seen = new Set(resume ? refsSeen.get(uuid) : []);
-    const refs = o.refs ? resolveRefs((req.texts ?? [req.prompt]).join('\n'), o.refs, seen) : null;
+    const refs = o.refs ? resolveRefs((req.tagTexts ?? req.texts ?? [req.prompt]).join('\n'), o.refs, seen) : null;
     if (refs) extra += refs.block;
     extra += turnClock(new Date(), o.timeoutMs, req.lang);
     let r: TurnResult;

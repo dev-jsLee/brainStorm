@@ -203,6 +203,25 @@ let p = ''; process.stdin.on('data', (d) => (p += d)); process.stdin.on('end', (
     assert.deepEqual(u1.refs_unmatched, ['없는것']);
   });
 
+  test('명시적 참조: 새 세션이 옛 글을 다시 받아도 답이 끝난 글의 태그는 안 읽는다 · 제목의 태그도(마스터 #3372)', async () => {
+    const rd = path.join(dir, 'vault-new', '원자');
+    fs.mkdirSync(rd, { recursive: true });
+    fs.writeFileSync(path.join(rd, '서버.md'), '# 서버\n노트본문-참나무\n');
+    fs.writeFileSync(path.join(rd, '전력.md'), '# 전력\n노트본문-소나무\n');
+    const w = worker(10_000, { dir: rd });
+    const th = await newThread(ctx, 'CC 참조 #서버', 'alpha');
+    await post(ctx, th, '예를 들면 #서버 같은 태그');
+    assert.equal(await w.handleOne(), 'succeeded');
+    assert.match(calls().at(-1).prompt, /노트본문-참나무/);
+    const r = await ctx.master('POST', `/api/threads/${th}/sessions/rotate`, { agent_id: 'alpha', reason: '시험' });
+    assert.ok(r.status < 300, JSON.stringify(r.json));
+    await post(ctx, th, '#전력 어때');
+    assert.equal(await w.handleOne(), 'succeeded');
+    const c = calls().at(-1);
+    assert.match(c.prompt, /노트본문-소나무/);
+    assert.doesNotMatch(c.prompt, /노트본문-참나무/);
+  });
+
   test('첨부: 턴 전에 내려받고 프롬프트 끝에 로컬 경로 · 목록에는 이름·형식', async () => {
     const w = worker();
     const th = await newThread(ctx, 'CC 첨부', 'alpha');

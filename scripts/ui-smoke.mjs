@@ -650,6 +650,11 @@ ok(!$('agents-page').textContent.includes(ctx.tokens.alpha.token) && !$('agents-
   await until(() => row() && row() !== old && row().querySelector('select').value === '@recommended', 4000, 'vendor model saved');
   const vm = (await (await fetch(base + '/api/connections', { headers: { Cookie: ctx.cookie } })).json()).vendor_models.find((v) => v.id === 'openai');
   ok(vm.setting === '@recommended' && vm.effective === vm.recommended, '벤더 기본 모델: 권장 저장 → 서버 값');
+  ok(row().textContent.includes('Codex CLI 0.162.0 이상 0.166.0 미만은 gpt-6.1-sol'), '벤더 기본 모델: 옛 CLI 용 권장 줄(#3418)');
+  ok(agCard('alpha').querySelector('.ag-next')?.textContent.startsWith('다음 호출: '), '에이전트 카드: «다음 호출» 줄');
+  const nx = (a) => w.eval(`nextModel(${JSON.stringify({ model: null, vendor: 'openai', next_model: null, ...a })})`);
+  ok(nx({ next_model: 'gpt-6.1-sol', cli: { runtime: 'codex-cli', version: '0.162.0' } }) === '다음 호출: gpt-6.1-sol · codex-cli 0.162.0', '다음 호출: 모델 · CLI 버전');
+  ok(nx({ cli: { runtime: 'codex-cli', version: '0.157.1' } }).includes('CLI가 낡아') && nx({ cli: null }).includes('CLI 버전을 몰라'), '다음 호출: 권장을 안 보내는 까닭(낡음 · 모름)');
 }
 // 모델 칸(2026-11-04): 비어 있으면 «어댑터 기본값» · 입력 + 저장 → 서버에 저장 · 카드 다시 그림
 {
